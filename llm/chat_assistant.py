@@ -37,48 +37,85 @@ def _offline_answer(question: str, context: dict) -> str:
     a number that isn't in the context dict."""
     q = question.lower()
 
-    if "$" in q or _matches(q, ["revenue", "money", "arr", "mrr", "cost"]):
+    # 1. Churn Drivers / Root Causes / Why Churn
+    driver_keywords = [
+        "driver", "drivers", "cause", "causes", "why", "reason", "reasons",
+        "factor", "factors", "trigger", "triggers", "lead", "leads", "leading",
+        "drives", "driving"
+    ]
+    if _matches(q, driver_keywords) or "root cause" in q or "why churn" in q or "churn driver" in q or "churn drivers" in q:
+        top_feat = context.get('top_feature', 'N/A')
+        sel_dim = context.get('selected_dimension', 'selected')
+        hi_seg = context.get('highest_segment', 'N/A')
+        hi_rate = context.get('highest_rate', 0)
+        lo_seg = context.get('lowest_segment', 'N/A')
+        lo_rate = context.get('lowest_rate', 0)
+
+        evidence = context.get("evidence_items", [])
+        ev_text = ""
+        if evidence:
+            items = [e.get('text', '').replace('<b>', '').replace('</b>', '') for e in evidence[:2] if e.get('text')]
+            if items:
+                ev_text = f" Key evidence includes: {'; '.join(items)}."
+
+        return (
+            f"The primary driver of customer churn is <b>{top_feat}</b> (ranked #1 by SHAP contribution). "
+            f"Across the <b>{sel_dim}</b> dimension, <b>{hi_seg}</b> customers show the highest risk at "
+            f"<b>{hi_rate:.1f}%</b> churn vs <b>{lo_rate:.1f}%</b> for <b>{lo_seg}</b>.{ev_text}"
+        )
+
+    # 2. Revenue at Risk / Financial Impact
+    revenue_keywords = ["revenue", "money", "arr", "mrr", "cost", "financial", "dollar", "dollars", "loss", "losing"]
+    if "$" in q or _matches(q, revenue_keywords) or "revenue at risk" in q:
+        rev = context.get('annual_revenue_at_risk', 0)
         return (
             f"Estimated annual revenue at risk from churned accounts is "
-            f"${context.get('annual_revenue_at_risk', 0):,.0f}, based on the monthly charges "
-            f"of customers who have already churned, annualized."
+            f"<b>${rev:,.0f}</b>, based on the monthly charges of customers who have already churned, annualized."
         )
 
-    if _matches(q, ["why", "cause", "driver", "reason"]) or "root cause" in q:
+    # 3. Recommended Actions / What Should We Do First
+    action_keywords = ["action", "actions", "recommend", "recommends", "recommendation", "recommendations", "should", "next", "mitigate", "first"]
+    if _matches(q, action_keywords) or "what should we do" in q or "what to do" in q or "next step" in q or "next steps" in q:
+        hi_seg = context.get('highest_segment', 'N/A')
+        hi_rate = context.get('highest_rate', 0)
+        lo_rate = context.get('lowest_rate', 0)
         return (
-            f"The strongest evidence points to the <b>{context.get('selected_dimension', 'selected')}</b> dimension: "
-            f"<b>{context.get('highest_segment', 'N/A')}</b> customers churn at "
-            f"<b>{context.get('highest_rate', 0):.1f}%</b> vs <b>{context.get('lowest_rate', 0):.1f}%</b> for "
-            f"<b>{context.get('lowest_segment', 'N/A')}</b>. The model's top SHAP-ranked driver overall is "
-            f"<b>{context.get('top_feature', 'N/A')}</b>."
+            f"Start with the <b>{hi_seg}</b> segment -- it has the largest gap "
+            f"from the lowest-risk group ({hi_rate:.1f}% vs {lo_rate:.1f}%). "
+            f"See the Recommended Actions panel below for persona-specific next steps."
         )
 
-    if _matches(q, ["confidence", "confident", "reliable", "trust", "sure"]):
+    # 4. Churn Rate / Overall Churn
+    rate_keywords = ["rate", "percentage", "percent"]
+    if "churn rate" in q or "overall churn" in q or "how much churn" in q or ("churn" in q and _matches(q, rate_keywords)):
+        rate = context.get('churn_rate', 0)
+        return f"Overall churn rate is currently <b>{rate:.2f}%</b>."
+
+    # 5. Model Feature Importance / SHAP Predictors
+    feature_keywords = ["feature", "features", "important", "importance", "predict", "predictor", "predictors", "shap"]
+    if _matches(q, feature_keywords):
+        top_feat = context.get('top_feature', 'N/A')
         return (
-            f"The model's ROC-AUC is {context.get('auc', 0):.3f} and recall is {context.get('recall', 0):.3f}. "
+            f"The single most influential feature on the model's churn prediction, ranked by mean absolute "
+            f"SHAP contribution, is <b>{top_feat}</b>."
+        )
+
+    # 6. Confidence / Model Accuracy
+    confidence_keywords = ["confidence", "confident", "reliable", "reliability", "trust", "sure", "accuracy", "auc", "recall"]
+    if _matches(q, confidence_keywords):
+        auc = context.get('auc', 0)
+        rec = context.get('recall', 0)
+        return (
+            f"The model's ROC-AUC is {auc:.3f} and recall is {rec:.3f}. "
             f"Combined with the segment separation observed, WhyGraph's confidence engine treats this as a "
             f"reasonably well-supported signal, not a certainty -- always check the Ambiguity panel before "
             f"acting on a single dimension."
         )
 
-    if "how many" in q or _matches(q, ["customers", "customer", "total", "count"]):
-        return f"There are {context.get('total_customers', 'N/A')} customers in the current dataset."
-
-    if "churn rate" in q or "overall churn" in q or "how much churn" in q:
-        return f"Overall churn rate is currently {context.get('churn_rate', 0):.2f}%."
-
-    if _matches(q, ["feature", "features", "important", "predict", "predictor"]):
-        return (
-            f"The single most influential feature on the model's churn prediction, ranked by mean absolute "
-            f"SHAP contribution, is <b>{context.get('top_feature', 'N/A')}</b>."
-        )
-
-    if _matches(q, ["action", "actions", "recommend", "should", "next"]):
-        return (
-            f"Start with the <b>{context.get('highest_segment', 'N/A')}</b> segment -- it has the largest gap "
-            f"from the lowest-risk group ({context.get('highest_rate', 0):.1f}% vs {context.get('lowest_rate', 0):.1f}%). "
-            f"See the Recommended Actions panel below for persona-specific next steps."
-        )
+    # 7. Total Customer Count / Dataset Size (Explicit count questions ONLY)
+    if "how many" in q or "total customers" in q or "customer count" in q or "number of customers" in q or "dataset size" in q:
+        total = context.get('total_customers', 'N/A')
+        return f"There are {total} customers in the current dataset."
 
     # Generic grounded fallback -- summarizes what we actually know
     return (
