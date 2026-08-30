@@ -1,5 +1,6 @@
+import json
 import os
-import pandas as pd
+import re
 
 
 def generate_narrative(
@@ -8,11 +9,13 @@ def generate_narrative(
     segment_info: dict,
     auc: float,
     recall: float,
-    selected_dimension: str
+    selected_dimension: str,
+    model_name: str = None
 ) -> dict:
     """
     Generates dynamic AI narrative insights and summaries tailored per persona.
-    Works 100% offline using dynamic empirical rules, with optional Gemini API integration if key is present.
+    Uses Google Gemini API when GEMINI_API_KEY is present, with graceful deterministic
+    offline fallback when offline or if the API key is not configured.
     """
     highest_seg = segment_info.get("highest_segment", "Month-to-month")
     highest_rate = segment_info.get("highest_rate", 42.7)
@@ -21,30 +24,58 @@ def generate_narrative(
     churn_rate = anomaly_info.get("churn_rate", 26.5)
     rev_at_risk = anomaly_info.get("annual_revenue_at_risk", 0.0)
 
-    # Attempt Gemini API call ONLY IF GEMINI_API_KEY environment variable is set
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    selected_model = model_name or os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+
+    # Attempt Gemini API call ONLY IF GEMINI_API_KEY environment variable is set
     if gemini_key:
         try:
             from google import genai
+            from google.genai import types
+
             client = genai.Client(api_key=gemini_key)
             prompt = (
-                f"You are WhyGraph AI engine. Persona: {persona}.\n"
-                f"Data context: Churn rate={churn_rate:.1f}%, Revenue at risk=${rev_at_risk:,.0f}.\n"
-                f"Selected Dimension={selected_dimension}, Highest risk={highest_seg} ({highest_rate:.1f}%), Lowest risk={lowest_seg} ({lowest_rate:.1f}%).\n"
-                f"Model ROC-AUC={auc:.3f}.\n"
-                f"Provide a concise 2-sentence executive insight title and description for this persona."
+                f"You are the WhyGraph Predictive Intelligence Engine.\n"
+                f"Active Persona: {persona}\n"
+                f"Data Context:\n"
+                f"- Overall Churn Rate: {churn_rate:.2f}%\n"
+                f"- Annual Revenue at Risk: ${rev_at_risk:,.0f}\n"
+                f"- Selected Segment Dimension: {selected_dimension}\n"
+                f"- Highest-Risk Segment: {highest_seg} ({highest_rate:.1f}% churn)\n"
+                f"- Lowest-Risk Segment: {lowest_seg} ({lowest_rate:.1f}% churn)\n"
+                f"- XGBoost Model Validation: ROC-AUC {auc:.3f}, Recall {recall:.3f}\n\n"
+                f"Generate a tailored business insight for the {persona} persona in valid JSON format with three exact keys:\n"
+                f'1. "insight_title": A punchy 1-sentence executive headline\n'
+                f'2. "insight_body": 2-3 sentences explaining the driver, financial/operational implications, and recommended focus (use HTML bold tags <b></b> for key metrics)\n'
+                f'3. "summary_text": A concise 2-sentence summary paragraph for the persona\n\n'
+                f"Respond ONLY with raw valid JSON, no markdown formatting fences."
             )
+
+            config = types.GenerateContentConfig(
+                temperature=0.2,
+                response_mime_type="application/json"
+            )
+
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model=selected_model,
                 contents=prompt,
+                config=config
             )
+
             if response and response.text:
-                return {
-                    "insight_title": f"AI Intelligence Insight ({persona})",
-                    "insight_body": response.text.strip(),
-                    "summary_text": f"Overall churn is {churn_rate:.2f}%. {response.text.strip()}",
-                    "source": "Gemini API"
-                }
+                raw_text = response.text.strip()
+                # Clean any markdown code fences if present
+                clean_json = re.sub(r"^```json\s*", "", raw_text)
+                clean_json = re.sub(r"\s*```$", "", clean_json)
+                parsed = json.loads(clean_json)
+
+                if "insight_title" in parsed and "insight_body" in parsed and "summary_text" in parsed:
+                    return {
+                        "insight_title": parsed["insight_title"],
+                        "insight_body": parsed["insight_body"],
+                        "summary_text": parsed["summary_text"],
+                        "source": f"Gemini API ({selected_model})"
+                    }
         except Exception:
             pass  # Fallback to local dynamic engine gracefully
 

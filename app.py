@@ -10,6 +10,12 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import roc_auc_score, recall_score, precision_score, confusion_matrix
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 # ============================================================
 # ENGINE & LLM MODULE IMPORTS
 # ============================================================
@@ -348,10 +354,32 @@ show_chat = st.sidebar.checkbox(
 
 st.sidebar.divider()
 
+# API Configuration
+st.sidebar.subheader("AI Engine Configuration")
+env_key = os.environ.get("GEMINI_API_KEY", "").strip()
+
+with st.sidebar.expander("🔑 Gemini API Settings", expanded=not bool(env_key)):
+    user_api_key = st.text_input(
+        "Gemini API Key",
+        value=env_key,
+        type="password",
+        help="Set via GEMINI_API_KEY env variable or enter directly here."
+    )
+    if user_api_key:
+        os.environ["GEMINI_API_KEY"] = user_api_key.strip()
+
+    selected_model = st.selectbox(
+        "Gemini Model",
+        ["gemini-3.6-flash", "gemini-3.5-flash"],
+        index=0,
+        help="Select the Gemini model for narrative and assistant generation."
+    )
+    os.environ["GEMINI_MODEL"] = selected_model
+
 _gemini_enabled = bool(os.environ.get("GEMINI_API_KEY", "").strip())
 st.sidebar.subheader("AI Engine Status")
 if _gemini_enabled:
-    st.sidebar.success("✨ Gemini API connected — narrative & chat use live LLM generation.")
+    st.sidebar.success(f"✨ Gemini API connected ({selected_model}) — live LLM generation active.")
 else:
     st.sidebar.info("⚙️ Running on the offline reasoning engine (no GEMINI_API_KEY set). Fully functional, deterministic, no external calls.")
 if SHAP_AVAILABLE:
@@ -950,7 +978,8 @@ if show_segment_evidence:
         segment_info=seg_res,
         auc=auc,
         recall=recall,
-        selected_dimension=selected_segment
+        selected_dimension=selected_segment,
+        model_name=selected_model if 'selected_model' in locals() else None
     )
 
     st.markdown(
@@ -1133,18 +1162,26 @@ if show_chat:
     _active_seg_res = seg_res if ("seg_res" in locals() and show_segment_evidence) else analyze_segment_churn(df, "Contract")
     _active_evidence = evidence_items if ("evidence_items" in locals() and show_segment_evidence) else extract_evidence_insights(df, "Contract")
 
+    top_shap_list = [
+        clean_feature_name(r["Feature"]) for _, r in shap_importance_df.head(5).iterrows()
+    ] if len(shap_importance_df) > 0 else [top_shap_feature]
+
     chat_context = {
+        "persona": persona,
         "total_customers": anomaly_res["total_customers"],
         "churn_rate": anomaly_res["churn_rate"],
         "annual_revenue_at_risk": anomaly_res["annual_revenue_at_risk"],
         "auc": auc,
         "recall": recall,
+        "benchmark": benchmark if "benchmark" in locals() else {},
         "selected_dimension": _active_segment,
         "highest_segment": _active_seg_res["highest_segment"],
         "highest_rate": _active_seg_res["highest_rate"],
         "lowest_segment": _active_seg_res["lowest_segment"],
         "lowest_rate": _active_seg_res["lowest_rate"],
         "top_feature": top_shap_feature,
+        "top_shap_features": top_shap_list,
+        "anomalous_segments": anomaly_res.get("anomalous_segments", []),
         "evidence_items": _active_evidence
     }
 
@@ -1163,7 +1200,11 @@ if show_chat:
     final_question = clicked_suggestion or user_question
 
     if final_question:
-        result = answer_question(final_question, chat_context)
+        result = answer_question(
+            final_question,
+            chat_context,
+            model_name=selected_model if 'selected_model' in locals() else None
+        )
         st.session_state.chat_history.append({
             "question": final_question,
             "answer": result["answer"],
@@ -1213,7 +1254,10 @@ st.markdown(
 )
 
 if 'narrative_res' not in locals():
-    narrative_res = generate_narrative(persona, anomaly_res, seg_res, auc, recall, "Contract")
+    narrative_res = generate_narrative(
+        persona, anomaly_res, seg_res, auc, recall, "Contract",
+        model_name=selected_model if 'selected_model' in locals() else None
+    )
 
 st.info(narrative_res["summary_text"])
 
