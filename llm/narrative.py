@@ -11,7 +11,8 @@ def generate_narrative(
     recall: float,
     selected_dimension: str,
     model_name: str = None,
-    api_key: str = None
+    api_key: str = None,
+    **kwargs
 ) -> dict:
     """
     Generates dynamic AI narrative insights and summaries tailored per persona.

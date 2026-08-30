@@ -1272,7 +1272,12 @@ st.markdown(
 
 if 'narrative_res' not in locals():
     narrative_res = generate_narrative(
-        persona, anomaly_res, seg_res, auc, recall, "Contract",
+        persona=persona,
+        anomaly_info=anomaly_res,
+        segment_info=seg_res,
+        auc=auc,
+        recall=recall,
+        selected_dimension="Contract",
         model_name=selected_model if 'selected_model' in locals() else None,
         api_key=active_api_key if 'active_api_key' in locals() else None
     )

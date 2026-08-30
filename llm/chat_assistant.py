@@ -157,7 +157,13 @@ def _offline_answer(question: str, context: dict) -> str:
     )
 
 
-def answer_question(question: str, context: dict, model_name: str = None, api_key: str = None) -> dict:
+def answer_question(
+    question: str,
+    context: dict,
+    model_name: str = None,
+    api_key: str = None,
+    **kwargs
+) -> dict:
     """
     Answers a natural-language question about the dashboard, grounded in
     the already-computed WhyGraph metrics (never re-invents numbers).
