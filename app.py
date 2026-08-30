@@ -54,22 +54,24 @@ st.set_page_config(
 st.markdown("""
 <style>
 
+/* Main Container Spacing */
 .block-container {
     padding-top: 2rem;
     padding-bottom: 2.5rem;
 }
 
+/* Titles & Section Headers */
 .main-title {
     font-size: 42px;
     font-weight: 800;
     margin-bottom: 0;
     letter-spacing: -0.5px;
-    color: var(--text-color, inherit);
+    color: var(--text-color, inherit) !important;
 }
 
 .subtitle {
     font-size: 17px;
-    color: var(--text-color, inherit);
+    color: var(--text-color, inherit) !important;
     opacity: 0.85;
     margin-bottom: 24px;
 }
@@ -79,74 +81,100 @@ st.markdown("""
     font-weight: 700;
     margin-top: 28px;
     margin-bottom: 14px;
-    color: var(--text-color, inherit);
+    color: var(--text-color, inherit) !important;
 }
 
+.confidence-text {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-color, inherit) !important;
+    margin-bottom: 10px;
+}
+
+/* KPI Cards */
 .kpi-card {
-    background-color: var(--secondary-background-color, #ffffff);
-    color: var(--text-color, inherit);
+    background-color: var(--secondary-background-color, rgba(128, 128, 128, 0.08));
     border: 1px solid rgba(128, 128, 128, 0.2);
     border-radius: 10px;
     padding: 16px 20px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.05);
 }
+.kpi-card, .kpi-card * {
+    color: var(--text-color, inherit) !important;
+}
 
+/* Insight Cards (WhyGraph Explanation) */
 .insight-card {
     padding: 22px;
     border-radius: 12px;
-    background: var(--secondary-background-color, #f7f1ff);
-    color: var(--text-color, inherit);
-    border: 1px solid rgba(139, 0, 255, 0.3);
+    background: rgba(139, 0, 255, 0.08);
+    border: 1px solid rgba(139, 0, 255, 0.25);
     border-left: 5px solid #8b00ff;
     margin-top: 14px;
     margin-bottom: 20px;
 }
+.insight-card, .insight-card * {
+    color: var(--text-color, inherit) !important;
+}
 
+/* Evidence Cards (Segment Evidence) */
 .evidence-card {
     padding: 16px 20px;
     border-radius: 10px;
-    background: var(--secondary-background-color, #ffffff);
-    color: var(--text-color, inherit);
-    border: 1px solid rgba(128, 128, 128, 0.2);
+    background: rgba(59, 130, 246, 0.08);
+    border: 1px solid rgba(59, 130, 246, 0.25);
     border-left: 4px solid #3b82f6;
     margin-bottom: 12px;
     box-shadow: 0 1px 2px rgba(0,0,0,0.03);
 }
+.evidence-card, .evidence-card * {
+    color: var(--text-color, inherit) !important;
+}
 
+/* Action Cards (Recommended Actions) */
 .action-card {
     padding: 18px 22px;
     border-radius: 10px;
-    background: var(--secondary-background-color, #eff6ff);
-    color: var(--text-color, inherit);
-    border: 1px solid rgba(37, 99, 235, 0.3);
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.25);
     border-left: 5px solid #2563eb;
     margin-bottom: 12px;
 }
+.action-card, .action-card * {
+    color: var(--text-color, inherit) !important;
+}
 
+/* Simulator Box (Executive Retention & Revenue Recovery Simulator) */
 .simulator-box {
     padding: 22px;
     border-radius: 12px;
-    background: var(--secondary-background-color, #f0fdf4);
-    color: var(--text-color, inherit);
-    border: 1px solid rgba(22, 163, 74, 0.3);
+    background: rgba(22, 163, 74, 0.08);
+    border: 1px solid rgba(22, 163, 74, 0.25);
     border-left: 5px solid #16a34a;
     margin-top: 15px;
     margin-bottom: 25px;
 }
+.simulator-box, .simulator-box * {
+    color: var(--text-color, inherit) !important;
+}
 
+/* Confusion Matrix Boxes */
 .cm-box {
     padding: 16px;
     border-radius: 8px;
     text-align: center;
     font-weight: 600;
-    color: var(--text-color, inherit);
+}
+.cm-box, .cm-box * {
+    color: var(--text-color, inherit) !important;
 }
 
-.cm-tp { background: rgba(34, 197, 94, 0.15); color: var(--text-color, inherit); border: 1px solid #86efac; }
-.cm-fp { background: rgba(234, 179, 8, 0.15); color: var(--text-color, inherit); border: 1px solid #fde047; }
-.cm-tn { background: rgba(14, 165, 233, 0.15); color: var(--text-color, inherit); border: 1px solid #7dd3fc; }
-.cm-fn { background: rgba(239, 68, 68, 0.15); color: var(--text-color, inherit); border: 1px solid #fca5a5; }
+.cm-tp { background: rgba(34, 197, 94, 0.15); border: 1px solid #86efac; }
+.cm-fp { background: rgba(234, 179, 8, 0.15); border: 1px solid #fde047; }
+.cm-tn { background: rgba(14, 165, 233, 0.15); border: 1px solid #7dd3fc; }
+.cm-fn { background: rgba(239, 68, 68, 0.15); border: 1px solid #fca5a5; }
 
+/* Badge Tags */
 .badge-tag {
     display: inline-block;
     padding: 3px 8px;
@@ -154,96 +182,55 @@ st.markdown("""
     font-size: 12px;
     font-weight: 600;
     background: rgba(128, 128, 128, 0.2);
-    color: var(--text-color, inherit);
     margin-bottom: 6px;
 }
+.badge-tag, .badge-tag * {
+    color: var(--text-color, inherit) !important;
+}
 
-/* Explicit Dark Theme Overrides for high contrast readability */
+/* Dark Theme Specific Enhancements */
 @media (prefers-color-scheme: dark) {
-    .main-title, .section-title { color: #f3f4f6 !important; }
-    .subtitle { color: #d1d5db !important; }
     .action-card {
-        background-color: rgba(37, 99, 235, 0.18) !important;
+        background: rgba(37, 99, 235, 0.22) !important;
         border-left: 5px solid #60a5fa !important;
-        color: #f3f4f6 !important;
     }
     .simulator-box {
-        background-color: rgba(22, 163, 74, 0.18) !important;
+        background: rgba(22, 163, 74, 0.22) !important;
         border-left: 5px solid #4ade80 !important;
-        color: #f3f4f6 !important;
     }
     .insight-card {
-        background-color: rgba(139, 0, 255, 0.18) !important;
+        background: rgba(139, 0, 255, 0.22) !important;
         border-left: 5px solid #c084fc !important;
-        color: #f3f4f6 !important;
     }
     .evidence-card {
-        background-color: rgba(59, 130, 246, 0.15) !important;
+        background: rgba(59, 130, 246, 0.18) !important;
         border-left: 4px solid #60a5fa !important;
-        color: #f3f4f6 !important;
     }
-    .kpi-card {
-        background-color: rgba(255, 255, 255, 0.05) !important;
-        color: #f3f4f6 !important;
-    }
-    .badge-tag {
-        background: rgba(255, 255, 255, 0.15) !important;
-        color: #f3f4f6 !important;
-    }
-    .cm-tp { background: rgba(34, 197, 94, 0.25) !important; color: #4ade80 !important; }
-    .cm-fp { background: rgba(234, 179, 8, 0.25) !important; color: #facc15 !important; }
-    .cm-tn { background: rgba(14, 165, 233, 0.25) !important; color: #38bdf8 !important; }
-    .cm-fn { background: rgba(239, 68, 68, 0.25) !important; color: #f87171 !important; }
-}
-
-/* Streamlit Theme Toggle Override */
-[data-theme="dark"] .main-title,
-[data-theme="dark"] .section-title,
-[data-theme="dark"] .action-card,
-[data-theme="dark"] .simulator-box,
-[data-theme="dark"] .insight-card,
-[data-theme="dark"] .evidence-card,
-[data-theme="dark"] .kpi-card {
-    color: #f3f4f6 !important;
-}
-
-[data-theme="dark"] .subtitle {
-    color: #d1d5db !important;
+    .cm-tp { background: rgba(34, 197, 94, 0.25) !important; border: 1px solid #047857; }
+    .cm-fp { background: rgba(234, 179, 8, 0.25) !important; border: 1px solid #b45309; }
+    .cm-tn { background: rgba(14, 165, 233, 0.25) !important; border: 1px solid #0284c7; }
+    .cm-fn { background: rgba(239, 68, 68, 0.25) !important; border: 1px solid #b91c1c; }
 }
 
 [data-theme="dark"] .action-card {
-    background-color: rgba(37, 99, 235, 0.18) !important;
+    background: rgba(37, 99, 235, 0.22) !important;
     border-left: 5px solid #60a5fa !important;
 }
 
 [data-theme="dark"] .simulator-box {
-    background-color: rgba(22, 163, 74, 0.18) !important;
+    background: rgba(22, 163, 74, 0.22) !important;
     border-left: 5px solid #4ade80 !important;
 }
 
 [data-theme="dark"] .insight-card {
-    background-color: rgba(139, 0, 255, 0.18) !important;
+    background: rgba(139, 0, 255, 0.22) !important;
     border-left: 5px solid #c084fc !important;
 }
 
 [data-theme="dark"] .evidence-card {
-    background-color: rgba(59, 130, 246, 0.15) !important;
+    background: rgba(59, 130, 246, 0.18) !important;
     border-left: 4px solid #60a5fa !important;
 }
-
-[data-theme="dark"] .kpi-card {
-    background-color: rgba(255, 255, 255, 0.05) !important;
-}
-
-[data-theme="dark"] .badge-tag {
-    background: rgba(255, 255, 255, 0.15) !important;
-    color: #f3f4f6 !important;
-}
-
-[data-theme="dark"] .cm-tp { background: rgba(34, 197, 94, 0.25) !important; color: #4ade80 !important; }
-[data-theme="dark"] .cm-fp { background: rgba(234, 179, 8, 0.25) !important; color: #facc15 !important; }
-[data-theme="dark"] .cm-tn { background: rgba(14, 165, 233, 0.25) !important; color: #38bdf8 !important; }
-[data-theme="dark"] .cm-fn { background: rgba(239, 68, 68, 0.25) !important; color: #f87171 !important; }
 
 </style>
 """, unsafe_allow_html=True)
