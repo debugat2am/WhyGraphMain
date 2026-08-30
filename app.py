@@ -1162,86 +1162,6 @@ if show_whatif:
 
 
 # ============================================================
-# ASK WHYGRAPH — GROUNDED AI ASSISTANT
-# ============================================================
-
-if show_chat:
-
-    st.markdown(
-        '<div class="section-title">🤖 Ask WhyGraph</div>',
-        unsafe_allow_html=True
-    )
-    st.write(
-        "Ask a question about the current analysis in plain language. Answers are grounded in the "
-        "metrics already computed above — nothing is invented."
-    )
-
-    if "chat_history" not in st.session_state:
-        st.session_state.chat_history = []
-
-    _active_segment = selected_segment if ("selected_segment" in locals() and show_segment_evidence) else "Contract"
-    _active_seg_res = seg_res if ("seg_res" in locals() and show_segment_evidence) else analyze_segment_churn(df, "Contract")
-    _active_evidence = evidence_items if ("evidence_items" in locals() and show_segment_evidence) else extract_evidence_insights(df, "Contract")
-
-    top_shap_list = [
-        clean_feature_name(r["Feature"]) for _, r in shap_importance_df.head(5).iterrows()
-    ] if len(shap_importance_df) > 0 else [top_shap_feature]
-
-    chat_context = {
-        "persona": persona,
-        "total_customers": anomaly_res["total_customers"],
-        "churn_rate": anomaly_res["churn_rate"],
-        "annual_revenue_at_risk": anomaly_res["annual_revenue_at_risk"],
-        "auc": auc,
-        "recall": recall,
-        "benchmark": benchmark if "benchmark" in locals() else {},
-        "selected_dimension": _active_segment,
-        "highest_segment": _active_seg_res["highest_segment"],
-        "highest_rate": _active_seg_res["highest_rate"],
-        "lowest_segment": _active_seg_res["lowest_segment"],
-        "lowest_rate": _active_seg_res["lowest_rate"],
-        "top_feature": top_shap_feature,
-        "top_shap_features": top_shap_list,
-        "anomalous_segments": anomaly_res.get("anomalous_segments", []),
-        "evidence_items": _active_evidence
-    }
-
-    suggestion_cols = st.columns(3)
-    suggestions = [
-        "Why is churn high?",
-        "How much revenue is at risk?",
-        "What should we do first?"
-    ]
-    clicked_suggestion = None
-    for i, s in enumerate(suggestions):
-        if suggestion_cols[i].button(s, key=f"suggest_{i}"):
-            clicked_suggestion = s
-
-    user_question = st.chat_input("Ask about churn drivers, revenue impact, confidence, or next steps...")
-    final_question = clicked_suggestion or user_question
-
-    if final_question:
-        result = answer_question(
-            final_question,
-            chat_context,
-            model_name=selected_model if 'selected_model' in locals() else None,
-            api_key=active_api_key if 'active_api_key' in locals() else None
-        )
-        st.session_state.chat_history.append({
-            "question": final_question,
-            "answer": result["answer"],
-            "source": result["source"]
-        })
-
-    for turn in reversed(st.session_state.chat_history[-6:]):
-        with st.chat_message("user"):
-            st.write(turn["question"])
-        with st.chat_message("assistant"):
-            st.markdown(turn["answer"], unsafe_allow_html=True)
-            st.caption(f"Source: {turn['source']}")
-
-
-# ============================================================
 # RECOMMENDED ACTIONS
 # ============================================================
 
@@ -1327,6 +1247,86 @@ st.download_button(
     mime="text/html",
     help="A self-contained, shareable one-pager summarizing this analysis — opens in any browser."
 )
+
+
+# ============================================================
+# ASK WHYGRAPH — GROUNDED AI ASSISTANT
+# ============================================================
+
+if show_chat:
+
+    st.markdown(
+        '<div class="section-title">🤖 Ask WhyGraph</div>',
+        unsafe_allow_html=True
+    )
+    st.write(
+        "Ask a question about the current analysis in plain language. Answers are grounded in the "
+        "metrics already computed above — nothing is invented."
+    )
+
+    if "chat_history" not in st.session_state:
+        st.session_state.chat_history = []
+
+    _active_segment = selected_segment if ("selected_segment" in locals() and show_segment_evidence) else "Contract"
+    _active_seg_res = seg_res if ("seg_res" in locals() and show_segment_evidence) else analyze_segment_churn(df, "Contract")
+    _active_evidence = evidence_items if ("evidence_items" in locals() and show_segment_evidence) else extract_evidence_insights(df, "Contract")
+
+    top_shap_list = [
+        clean_feature_name(r["Feature"]) for _, r in shap_importance_df.head(5).iterrows()
+    ] if len(shap_importance_df) > 0 else [top_shap_feature]
+
+    chat_context = {
+        "persona": persona,
+        "total_customers": anomaly_res["total_customers"],
+        "churn_rate": anomaly_res["churn_rate"],
+        "annual_revenue_at_risk": anomaly_res["annual_revenue_at_risk"],
+        "auc": auc,
+        "recall": recall,
+        "benchmark": benchmark if "benchmark" in locals() else {},
+        "selected_dimension": _active_segment,
+        "highest_segment": _active_seg_res["highest_segment"],
+        "highest_rate": _active_seg_res["highest_rate"],
+        "lowest_segment": _active_seg_res["lowest_segment"],
+        "lowest_rate": _active_seg_res["lowest_rate"],
+        "top_feature": top_shap_feature,
+        "top_shap_features": top_shap_list,
+        "anomalous_segments": anomaly_res.get("anomalous_segments", []),
+        "evidence_items": _active_evidence
+    }
+
+    suggestion_cols = st.columns(3)
+    suggestions = [
+        "Why is churn high?",
+        "How much revenue is at risk?",
+        "What should we do first?"
+    ]
+    clicked_suggestion = None
+    for i, s in enumerate(suggestions):
+        if suggestion_cols[i].button(s, key=f"suggest_{i}"):
+            clicked_suggestion = s
+
+    user_question = st.chat_input("Ask about churn drivers, revenue impact, confidence, or next steps...")
+    final_question = clicked_suggestion or user_question
+
+    if final_question:
+        result = answer_question(
+            final_question,
+            chat_context,
+            model_name=selected_model if 'selected_model' in locals() else None,
+            api_key=active_api_key if 'active_api_key' in locals() else None
+        )
+        st.session_state.chat_history.append({
+            "question": final_question,
+            "answer": result["answer"],
+            "source": result["source"]
+        })
+
+    for turn in reversed(st.session_state.chat_history[-6:]):
+        with st.chat_message("user"):
+            st.write(turn["question"])
+        with st.chat_message("assistant"):
+            st.markdown(turn["answer"], unsafe_allow_html=True)
+            st.caption(f"Source: {turn['source']}")
 
 
 # ============================================================
