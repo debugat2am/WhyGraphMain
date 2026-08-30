@@ -22,7 +22,7 @@ from engine.confidence import calculate_confidence_score
 from engine.persona import get_persona_config
 from engine.recommendations import generate_recommendations
 from engine.report import generate_html_report
-from llm.chat_assistant import _build_context_block, _offline_answer, answer_question, _matches
+from llm.chat_assistant import _build_context_block, answer_question
 from llm.narrative import generate_narrative
 
 
@@ -122,37 +122,14 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
         self.assertIn("0.852", context_block)
         self.assertIn("Month-to-month", context_block)
 
-    def test_offline_chat_assistant_answers(self):
-        # 1. Driver/Why
-        ans1 = _offline_answer("Why is churn high?", self.sample_context)
-        self.assertIn("primary driver", ans1.lower())
-        self.assertIn("Contract: Month-to-month", ans1)
+    def test_gemini_chat_no_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            result = answer_question("Why is churn high?", self.sample_context)
+            self.assertIn("Gemini API Key Required", result["answer"])
+            self.assertEqual(result["source"], "Gemini API (Not Configured)")
+            self.assertIn("error", result)
 
-        # 2. Revenue
-        ans2 = _offline_answer("How much revenue is at risk?", self.sample_context)
-        self.assertIn("$2,940", ans2)
-
-        # 3. Actions
-        ans3 = _offline_answer("What should we do first?", self.sample_context)
-        self.assertIn("Month-to-month", ans3)
-
-        # 4. Churn Rate
-        ans4 = _offline_answer("What is the overall churn rate?", self.sample_context)
-        self.assertIn("60.00%", ans4)
-
-        # 5. Features / SHAP
-        ans5 = _offline_answer("What is the top feature?", self.sample_context)
-        self.assertIn("Contract: Month-to-month", ans5)
-
-        # 6. Confidence / AUC
-        ans6 = _offline_answer("How confident is the model accuracy?", self.sample_context)
-        self.assertIn("0.852", ans6)
-
-        # 7. Customer Count
-        ans7 = _offline_answer("How many total customers are there?", self.sample_context)
-        self.assertIn("5 customers", ans7)
-
-    def test_offline_narrative_generation(self):
+    def test_gemini_narrative_no_key(self):
         with patch.dict(os.environ, {}, clear=True):
             for p in ["Executive", "Business Analyst", "Customer Success"]:
                 narrative = generate_narrative(
@@ -163,10 +140,10 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
                     recall=0.72,
                     selected_dimension="Contract"
                 )
-                self.assertIn("insight_title", narrative)
-                self.assertIn("insight_body", narrative)
-                self.assertIn("summary_text", narrative)
-                self.assertEqual(narrative["source"], "Offline Intelligence Engine")
+                self.assertEqual(narrative["insight_title"], "Gemini API Key Required")
+                self.assertIn("Gemini API key", narrative["insight_body"])
+                self.assertEqual(narrative["source"], "Gemini API (Not Configured)")
+                self.assertIn("error", narrative)
 
     def test_gemini_chat_with_mock(self):
         mock_response = MagicMock()
@@ -182,12 +159,13 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
                 self.assertEqual(result["source"], "Gemini API (gemini-3.6-flash)")
                 mock_client.models.generate_content.assert_called_once()
 
-    def test_gemini_chat_fallback_on_error(self):
+    def test_gemini_chat_error_handling(self):
         with patch.dict(os.environ, {"GEMINI_API_KEY": "fake_test_key"}):
             with patch("google.genai.Client", side_effect=Exception("API Connection Failed")):
                 result = answer_question("Why is churn high?", self.sample_context)
-                self.assertIn("primary driver", result["answer"].lower())
-                self.assertEqual(result["source"], "Offline Reasoning Engine")
+                self.assertIn("Gemini Request Failed", result["answer"])
+                self.assertIn("API Connection Failed", result["answer"])
+                self.assertEqual(result["source"], "Gemini API (Error)")
 
     def test_gemini_narrative_with_mock(self):
         json_output = (
@@ -214,6 +192,22 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
                 self.assertEqual(result["insight_title"], "Critical Churn Alert for Executives")
                 self.assertIn("Month-to-month", result["insight_body"])
                 self.assertEqual(result["source"], "Gemini API (gemini-3.6-flash)")
+
+    def test_gemini_narrative_error_handling(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "fake_test_key"}):
+            with patch("google.genai.Client", side_effect=Exception("Authentication error")):
+                result = generate_narrative(
+                    persona="Executive",
+                    anomaly_info={"churn_rate": 60.0, "annual_revenue_at_risk": 2940.0},
+                    segment_info={"highest_segment": "Month-to-month", "highest_rate": 100.0, "lowest_segment": "Two year", "lowest_rate": 0.0},
+                    auc=0.852,
+                    recall=0.750,
+                    selected_dimension="Contract"
+                )
+                self.assertEqual(result["insight_title"], "Gemini Narrative Generation Failed")
+                self.assertIn("Authentication error", result["insight_body"])
+                self.assertEqual(result["source"], "Gemini API (Error)")
+                self.assertIn("error", result)
 
     def test_html_report_export(self):
         report_html = generate_html_report(
