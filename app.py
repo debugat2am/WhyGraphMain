@@ -16,6 +16,16 @@ try:
 except ImportError:
     pass
 
+# Load from Streamlit Cloud Secrets if running in deployment
+if hasattr(st, "secrets"):
+    try:
+        if "GEMINI_API_KEY" in st.secrets and not os.environ.get("GEMINI_API_KEY"):
+            os.environ["GEMINI_API_KEY"] = str(st.secrets["GEMINI_API_KEY"]).strip()
+        if "GEMINI_MODEL" in st.secrets and not os.environ.get("GEMINI_MODEL"):
+            os.environ["GEMINI_MODEL"] = str(st.secrets["GEMINI_MODEL"]).strip()
+    except Exception:
+        pass
+
 # ============================================================
 # ENGINE & LLM MODULE IMPORTS
 # ============================================================
@@ -354,34 +364,39 @@ show_chat = st.sidebar.checkbox(
 
 st.sidebar.divider()
 
-# API Configuration
+# API Configuration & Engine Status
 st.sidebar.subheader("AI Engine Configuration")
-env_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-with st.sidebar.expander("🔑 Gemini API Settings", expanded=not bool(env_key)):
-    user_api_key = st.text_input(
-        "Gemini API Key",
-        value=env_key,
-        type="password",
-        help="Set via GEMINI_API_KEY env variable or enter directly here."
-    )
-    if user_api_key:
-        os.environ["GEMINI_API_KEY"] = user_api_key.strip()
+user_api_key_input = st.sidebar.text_input(
+    "Gemini API Key",
+    value="",
+    type="password",
+    placeholder="Paste your Gemini API key (optional)...",
+    help="Your API key is only stored in temporary server memory for your active browser session. It is never logged, saved, or exposed."
+)
 
-    selected_model = st.selectbox(
-        "Gemini Model",
-        ["gemini-3.6-flash", "gemini-3.5-flash"],
-        index=0,
-        help="Select the Gemini model for narrative and assistant generation."
-    )
-    os.environ["GEMINI_MODEL"] = selected_model
+# Resolution priority: user-entered key in UI > environment variable (.env) > Streamlit secrets
+active_api_key = user_api_key_input.strip() if user_api_key_input.strip() else os.environ.get("GEMINI_API_KEY", "").strip()
+if not active_api_key and hasattr(st, "secrets"):
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            active_api_key = str(st.secrets["GEMINI_API_KEY"]).strip()
+    except Exception:
+        pass
 
-_gemini_enabled = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+selected_model = st.sidebar.selectbox(
+    "Gemini Model",
+    ["gemini-3.6-flash", "gemini-3.5-flash"],
+    index=0,
+    help="Select the Gemini model for narrative and assistant generation."
+)
+os.environ["GEMINI_MODEL"] = selected_model
+
 st.sidebar.subheader("AI Engine Status")
-if _gemini_enabled:
-    st.sidebar.success(f"✨ Gemini API connected ({selected_model}) — live LLM generation active.")
+if active_api_key:
+    st.sidebar.success("✨ Gemini API connected")
 else:
-    st.sidebar.info("⚙️ Running on the offline reasoning engine (no GEMINI_API_KEY set). Fully functional, deterministic, no external calls.")
+    st.sidebar.info("⚙️ Running on the offline reasoning engine (no API key provided). Paste a Gemini key above for live LLM mode.")
 if SHAP_AVAILABLE:
     st.sidebar.success("🧬 SHAP explainability enabled — root-cause and what-if explanations use real Shapley values.")
 else:
@@ -979,7 +994,8 @@ if show_segment_evidence:
         auc=auc,
         recall=recall,
         selected_dimension=selected_segment,
-        model_name=selected_model if 'selected_model' in locals() else None
+        model_name=selected_model if 'selected_model' in locals() else None,
+        api_key=active_api_key if 'active_api_key' in locals() else None
     )
 
     st.markdown(
@@ -1203,7 +1219,8 @@ if show_chat:
         result = answer_question(
             final_question,
             chat_context,
-            model_name=selected_model if 'selected_model' in locals() else None
+            model_name=selected_model if 'selected_model' in locals() else None,
+            api_key=active_api_key if 'active_api_key' in locals() else None
         )
         st.session_state.chat_history.append({
             "question": final_question,
@@ -1256,7 +1273,8 @@ st.markdown(
 if 'narrative_res' not in locals():
     narrative_res = generate_narrative(
         persona, anomaly_res, seg_res, auc, recall, "Contract",
-        model_name=selected_model if 'selected_model' in locals() else None
+        model_name=selected_model if 'selected_model' in locals() else None,
+        api_key=active_api_key if 'active_api_key' in locals() else None
     )
 
 st.info(narrative_res["summary_text"])

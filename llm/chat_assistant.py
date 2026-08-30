@@ -157,15 +157,23 @@ def _offline_answer(question: str, context: dict) -> str:
     )
 
 
-def answer_question(question: str, context: dict, model_name: str = None) -> dict:
+def answer_question(question: str, context: dict, model_name: str = None, api_key: str = None) -> dict:
     """
     Answers a natural-language question about the dashboard, grounded in
     the already-computed WhyGraph metrics (never re-invents numbers).
-    Uses Gemini API for fluent, intelligent phrasing if GEMINI_API_KEY is set;
+    Uses Gemini API for fluent, intelligent phrasing if an API key is available;
     otherwise uses a deterministic offline rule engine over the same
     context, so the assistant works fully offline.
     """
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+    if not gemini_key:
+        try:
+            import streamlit as st
+            if hasattr(st, "secrets") and "GEMINI_API_KEY" in st.secrets:
+                gemini_key = str(st.secrets["GEMINI_API_KEY"]).strip()
+        except Exception:
+            pass
+
     selected_model = model_name or os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
     context_block = _build_context_block(context)
 

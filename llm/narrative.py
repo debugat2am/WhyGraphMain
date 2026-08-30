@@ -10,12 +10,13 @@ def generate_narrative(
     auc: float,
     recall: float,
     selected_dimension: str,
-    model_name: str = None
+    model_name: str = None,
+    api_key: str = None
 ) -> dict:
     """
     Generates dynamic AI narrative insights and summaries tailored per persona.
-    Uses Google Gemini API when GEMINI_API_KEY is present, with graceful deterministic
-    offline fallback when offline or if the API key is not configured.
+    Uses Google Gemini API when an API key is present, with graceful deterministic
+    offline fallback when offline or if the API key is invalid/not configured.
     """
     highest_seg = segment_info.get("highest_segment", "Month-to-month")
     highest_rate = segment_info.get("highest_rate", 42.7)
@@ -24,7 +25,15 @@ def generate_narrative(
     churn_rate = anomaly_info.get("churn_rate", 26.5)
     rev_at_risk = anomaly_info.get("annual_revenue_at_risk", 0.0)
 
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    gemini_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+    if not gemini_key:
+        try:
+            import streamlit as st
+            if hasattr(st, "secrets") and "GEMINI_API_KEY" in st.secrets:
+                gemini_key = str(st.secrets["GEMINI_API_KEY"]).strip()
+        except Exception:
+            pass
+
     selected_model = model_name or os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
 
     # Attempt Gemini API call ONLY IF GEMINI_API_KEY environment variable is set
