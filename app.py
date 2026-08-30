@@ -64,11 +64,13 @@ st.markdown("""
     font-weight: 800;
     margin-bottom: 0;
     letter-spacing: -0.5px;
+    color: var(--text-color, inherit);
 }
 
 .subtitle {
     font-size: 17px;
-    color: #4b5563;
+    color: var(--text-color, inherit);
+    opacity: 0.85;
     margin-bottom: 24px;
 }
 
@@ -77,12 +79,13 @@ st.markdown("""
     font-weight: 700;
     margin-top: 28px;
     margin-bottom: 14px;
-    color: #111827;
+    color: var(--text-color, inherit);
 }
 
 .kpi-card {
-    background-color: #ffffff;
-    border: 1px solid #e5e7eb;
+    background-color: var(--secondary-background-color, #ffffff);
+    color: var(--text-color, inherit);
+    border: 1px solid rgba(128, 128, 128, 0.2);
     border-radius: 10px;
     padding: 16px 20px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.05);
@@ -91,7 +94,9 @@ st.markdown("""
 .insight-card {
     padding: 22px;
     border-radius: 12px;
-    background: #f7f1ff;
+    background: var(--secondary-background-color, #f7f1ff);
+    color: var(--text-color, inherit);
+    border: 1px solid rgba(139, 0, 255, 0.3);
     border-left: 5px solid #8b00ff;
     margin-top: 14px;
     margin-bottom: 20px;
@@ -100,8 +105,9 @@ st.markdown("""
 .evidence-card {
     padding: 16px 20px;
     border-radius: 10px;
-    background: #ffffff;
-    border: 1px solid #e5e7eb;
+    background: var(--secondary-background-color, #ffffff);
+    color: var(--text-color, inherit);
+    border: 1px solid rgba(128, 128, 128, 0.2);
     border-left: 4px solid #3b82f6;
     margin-bottom: 12px;
     box-shadow: 0 1px 2px rgba(0,0,0,0.03);
@@ -110,7 +116,9 @@ st.markdown("""
 .action-card {
     padding: 18px 22px;
     border-radius: 10px;
-    background: #eff6ff;
+    background: var(--secondary-background-color, #eff6ff);
+    color: var(--text-color, inherit);
+    border: 1px solid rgba(37, 99, 235, 0.3);
     border-left: 5px solid #2563eb;
     margin-bottom: 12px;
 }
@@ -118,8 +126,9 @@ st.markdown("""
 .simulator-box {
     padding: 22px;
     border-radius: 12px;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
+    background: var(--secondary-background-color, #f0fdf4);
+    color: var(--text-color, inherit);
+    border: 1px solid rgba(22, 163, 74, 0.3);
     border-left: 5px solid #16a34a;
     margin-top: 15px;
     margin-bottom: 25px;
@@ -130,12 +139,13 @@ st.markdown("""
     border-radius: 8px;
     text-align: center;
     font-weight: 600;
+    color: var(--text-color, inherit);
 }
 
-.cm-tp { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
-.cm-fp { background: #fef3c7; color: #b45309; border: 1px solid #fde047; }
-.cm-tn { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
-.cm-fn { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+.cm-tp { background: rgba(34, 197, 94, 0.15); color: var(--text-color, inherit); border: 1px solid #86efac; }
+.cm-fp { background: rgba(234, 179, 8, 0.15); color: var(--text-color, inherit); border: 1px solid #fde047; }
+.cm-tn { background: rgba(14, 165, 233, 0.15); color: var(--text-color, inherit); border: 1px solid #7dd3fc; }
+.cm-fn { background: rgba(239, 68, 68, 0.15); color: var(--text-color, inherit); border: 1px solid #fca5a5; }
 
 .badge-tag {
     display: inline-block;
@@ -143,10 +153,97 @@ st.markdown("""
     border-radius: 4px;
     font-size: 12px;
     font-weight: 600;
-    background: #e2e8f0;
-    color: #334155;
+    background: rgba(128, 128, 128, 0.2);
+    color: var(--text-color, inherit);
     margin-bottom: 6px;
 }
+
+/* Explicit Dark Theme Overrides for high contrast readability */
+@media (prefers-color-scheme: dark) {
+    .main-title, .section-title { color: #f3f4f6 !important; }
+    .subtitle { color: #d1d5db !important; }
+    .action-card {
+        background-color: rgba(37, 99, 235, 0.18) !important;
+        border-left: 5px solid #60a5fa !important;
+        color: #f3f4f6 !important;
+    }
+    .simulator-box {
+        background-color: rgba(22, 163, 74, 0.18) !important;
+        border-left: 5px solid #4ade80 !important;
+        color: #f3f4f6 !important;
+    }
+    .insight-card {
+        background-color: rgba(139, 0, 255, 0.18) !important;
+        border-left: 5px solid #c084fc !important;
+        color: #f3f4f6 !important;
+    }
+    .evidence-card {
+        background-color: rgba(59, 130, 246, 0.15) !important;
+        border-left: 4px solid #60a5fa !important;
+        color: #f3f4f6 !important;
+    }
+    .kpi-card {
+        background-color: rgba(255, 255, 255, 0.05) !important;
+        color: #f3f4f6 !important;
+    }
+    .badge-tag {
+        background: rgba(255, 255, 255, 0.15) !important;
+        color: #f3f4f6 !important;
+    }
+    .cm-tp { background: rgba(34, 197, 94, 0.25) !important; color: #4ade80 !important; }
+    .cm-fp { background: rgba(234, 179, 8, 0.25) !important; color: #facc15 !important; }
+    .cm-tn { background: rgba(14, 165, 233, 0.25) !important; color: #38bdf8 !important; }
+    .cm-fn { background: rgba(239, 68, 68, 0.25) !important; color: #f87171 !important; }
+}
+
+/* Streamlit Theme Toggle Override */
+[data-theme="dark"] .main-title,
+[data-theme="dark"] .section-title,
+[data-theme="dark"] .action-card,
+[data-theme="dark"] .simulator-box,
+[data-theme="dark"] .insight-card,
+[data-theme="dark"] .evidence-card,
+[data-theme="dark"] .kpi-card {
+    color: #f3f4f6 !important;
+}
+
+[data-theme="dark"] .subtitle {
+    color: #d1d5db !important;
+}
+
+[data-theme="dark"] .action-card {
+    background-color: rgba(37, 99, 235, 0.18) !important;
+    border-left: 5px solid #60a5fa !important;
+}
+
+[data-theme="dark"] .simulator-box {
+    background-color: rgba(22, 163, 74, 0.18) !important;
+    border-left: 5px solid #4ade80 !important;
+}
+
+[data-theme="dark"] .insight-card {
+    background-color: rgba(139, 0, 255, 0.18) !important;
+    border-left: 5px solid #c084fc !important;
+}
+
+[data-theme="dark"] .evidence-card {
+    background-color: rgba(59, 130, 246, 0.15) !important;
+    border-left: 4px solid #60a5fa !important;
+}
+
+[data-theme="dark"] .kpi-card {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+[data-theme="dark"] .badge-tag {
+    background: rgba(255, 255, 255, 0.15) !important;
+    color: #f3f4f6 !important;
+}
+
+[data-theme="dark"] .cm-tp { background: rgba(34, 197, 94, 0.25) !important; color: #4ade80 !important; }
+[data-theme="dark"] .cm-fp { background: rgba(234, 179, 8, 0.25) !important; color: #facc15 !important; }
+[data-theme="dark"] .cm-tn { background: rgba(14, 165, 233, 0.25) !important; color: #38bdf8 !important; }
+[data-theme="dark"] .cm-fn { background: rgba(239, 68, 68, 0.25) !important; color: #f87171 !important; }
 
 </style>
 """, unsafe_allow_html=True)
@@ -757,7 +854,7 @@ if show_segment_evidence:
         st.markdown(
             '<div class="simulator-box">'
             '<b>Executive Retention & Revenue Recovery Simulator</b><br>'
-            '<span style="color:#4b5563; font-size:14px;">Simulate converting Month-to-Month customers to 1-Year contracts to project annual ARR saved.</span>',
+            '<span style="font-size:14px; opacity:0.85;">Simulate converting Month-to-Month customers to 1-Year contracts to project annual ARR saved.</span>',
             unsafe_allow_html=True
         )
 
@@ -1005,7 +1102,7 @@ if show_whatif:
         risk_color = "#dc2626" if wi_probability >= 65 else ("#d97706" if wi_probability >= 35 else "#16a34a")
         st.markdown(
             f'<div class="kpi-card" style="text-align:center;">'
-            f'<div style="font-size:13px; color:#6b7280;">Predicted Churn Probability</div>'
+            f'<div style="font-size:13px; opacity:0.8;">Predicted Churn Probability</div>'
             f'<div style="font-size:38px; font-weight:800; color:{risk_color};">{wi_probability:.1f}%</div>'
             f'</div>',
             unsafe_allow_html=True
