@@ -19,7 +19,6 @@ from engine.root_cause import (
     derive_recommended_intervention
 )
 from engine.confidence import calculate_confidence_score
-from engine.persona import get_persona_config
 from engine.recommendations import generate_recommendations
 from engine.report import generate_html_report
 from llm.chat_assistant import _build_context_block, answer_question
@@ -99,12 +98,6 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
         self.assertLessEqual(conf["confidence_pct"], 95)
         self.assertIn("label", conf)
         self.assertIn("explanation", conf)
-
-    def test_persona_configs(self):
-        for p in ["Executive", "Business Analyst", "Customer Success"]:
-            config = get_persona_config(p)
-            self.assertIn("title_suffix", config)
-            self.assertIn("focus", config)
 
     def test_recommendations(self):
         anomaly_info = {"annual_revenue_at_risk": 500000.0}

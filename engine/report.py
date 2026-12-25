@@ -40,21 +40,22 @@ def generate_html_report(
 <meta charset="UTF-8">
 <title>WhyGraph Executive Report — {persona}</title>
 <style>
-  body {{ font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#f9fafb; color:#111827; margin:0; padding:40px; }}
-  .container {{ max-width: 820px; margin: 0 auto; background:#fff; border-radius:14px; padding:40px; box-shadow:0 2px 10px rgba(0,0,0,0.06); }}
+  body {{ font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:#EDF3F6; color:#15303D; margin:0; padding:40px; }}
+  .container {{ max-width: 820px; margin: 0 auto; background:#fff; border-radius:8px; padding:40px; }}
   h1 {{ font-size:30px; margin-bottom:0; }}
   .meta {{ color:#6b7280; font-size:14px; margin-bottom:28px; }}
   h2 {{ font-size:19px; margin-top:32px; border-bottom:2px solid #e5e7eb; padding-bottom:6px; }}
   .kpis {{ display:flex; gap:16px; flex-wrap:wrap; margin-top:16px; }}
-  .kpi {{ flex:1; min-width:150px; background:#f3f4f6; border-radius:10px; padding:14px 16px; }}
-  .kpi .label {{ font-size:12px; color:#6b7280; text-transform:uppercase; }}
+  .kpi {{ flex:1; min-width:150px; background:#EDF3F6; border-radius:6px; padding:14px 16px; }}
+  .kpi .label {{ font-size:13px; color:#4F6671; }}
   .kpi .value {{ font-size:22px; font-weight:800; }}
-  .insight {{ background:#f7f1ff; border-left:5px solid #8b00ff; border-radius:10px; padding:18px 22px; margin-top:14px; }}
-  .evidence {{ background:#fff; border:1px solid #e5e7eb; border-left:4px solid #3b82f6; border-radius:8px; padding:12px 16px; margin-top:10px; }}
-  .badge {{ display:inline-block; background:#e2e8f0; color:#334155; font-size:11px; font-weight:700; padding:2px 8px; border-radius:4px; }}
-  .action {{ background:#eff6ff; border-left:5px solid #2563eb; border-radius:8px; padding:12px 16px; margin-top:10px; }}
+  .insight {{ font-size:17px; line-height:1.55; margin-top:14px; }}
+  .evidence {{ border-top:1px solid #CFDCE2; padding:10px 0; }}
+  .evidence p {{ margin:4px 0 0; }}
+  .badge {{ display:inline-block; color:#4F6671; font-size:13px; }}
+  .action {{ padding:6px 0; }}
   .confidence-bar-bg {{ background:#e5e7eb; border-radius:8px; height:12px; margin-top:8px; }}
-  .confidence-bar-fill {{ background:#16a34a; height:12px; border-radius:8px; }}
+  .confidence-bar-fill {{ background:#00739C; height:12px; border-radius:8px; }}
   footer {{ margin-top:36px; font-size:12px; color:#9ca3af; text-align:center; }}
 </style>
 </head>
@@ -81,8 +82,8 @@ def generate_html_report(
   <h2>Supporting Evidence</h2>
   {evidence_html}
 
-  <h2>Confidence</h2>
-  <div>{confidence.get('confidence_pct', 0)}% &mdash; {confidence.get('label','')}</div>
+  <h2>Evidence score</h2>
+  <div>{confidence.get('confidence_pct', 0)} / 100 &mdash; {confidence.get('label','')}</div>
   <div class="confidence-bar-bg"><div class="confidence-bar-fill" style="width:{confidence.get('confidence_pct', 0)}%;"></div></div>
   <p style="color:#6b7280; font-size:13px;">{confidence.get('explanation','')}</p>
 

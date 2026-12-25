@@ -12,46 +12,47 @@ def rule_based_narrative(
     threshold: float = 0.5
 ) -> dict:
     """Builds the narrative from templates and computed metrics, without any AI call."""
-    high, low = segment_info["highest_segment"], segment_info["lowest_segment"]
+    high = segment_info.get("highest_phrase", f"in the {segment_info['highest_segment']} group")
+    low = segment_info.get("lowest_phrase", f"in the {segment_info['lowest_segment']} group")
     high_rate, low_rate = segment_info["highest_rate"], segment_info["lowest_rate"]
     churn_rate = anomaly_info["churn_rate"]
     at_risk = anomaly_info["annual_revenue_at_risk"]
     lost = anomaly_info["annual_revenue_lost"]
 
-    title = f"{selected_dimension}: '{high}' customers churn at {high_rate:.1f}%, vs {low_rate:.1f}% for '{low}'"
-    comparison = (
-        f"Overall churn is <b>{churn_rate:.1f}%</b>. Within {selected_dimension}, <b>{high}</b> is the "
-        f"highest-risk group. This is an association, not proof that {selected_dimension} causes churn."
-    )
+    title = f"Customers {high} churn at {high_rate:.1f}%, against {low_rate:.1f}% for those {low}"
+    caveat = "This is a pattern in the data, not proof of cause."
 
     if persona == "Business Analyst":
-        focus = (
-            f"At a {threshold:.0%} decision threshold the model catches <b>{recall:.0%}</b> of churners in "
-            "the holdout set. Check the SHAP breakdown before treating this segment as a root cause."
+        body = (
+            f"The gap across {selected_dimension.lower()} is <b>{segment_info['gap']:.1f} points</b>, with overall churn at "
+            f"<b>{churn_rate:.1f}%</b>. At a {threshold:.0%} threshold the model catches <b>{recall:.0%}</b> of "
+            f"churners in the holdout set. {caveat}"
         )
         summary = (
-            f"The {selected_dimension} segments differ by {segment_info['gap']:.1f} points in churn rate. "
+            f"The {selected_dimension.lower()} groups differ by {segment_info['gap']:.1f} points in churn rate. "
             f"The model's holdout recall is {recall:.0%} at a {threshold:.0%} threshold."
         )
     elif persona == "Customer Success":
-        focus = f"Start outreach with active <b>{high}</b> customers at the top of the at-risk watchlist."
+        body = (
+            f"Overall churn is <b>{churn_rate:.1f}%</b>, so start outreach here. The At-risk customers tab ranks "
+            f"every active customer by predicted risk and suggests an action for each. {caveat}"
+        )
         summary = (
-            f"Prioritize active '{high}' customers, whose group churns at {high_rate:.1f}% against "
-            f"{churn_rate:.1f}% overall. The watchlist ranks them by predicted risk."
+            f"Start with active customers {high}, who churn at {high_rate:.1f}% against {churn_rate:.1f}% overall."
         )
     else:
-        focus = (
-            f"Churned customers represent <b>${lost:,.0f}</b> in annual revenue already lost; active "
-            f"customers carry a further <b>${at_risk:,.0f}</b> at risk."
+        body = (
+            f"Churn has already cost <b>${lost:,.0f}</b> in annual revenue, and a further <b>${at_risk:,.0f}</b> "
+            f"is at risk among active customers. {caveat}"
         )
         summary = (
             f"Churn stands at {churn_rate:.1f}%, with ${at_risk:,.0f} in annual revenue at risk among active "
-            f"customers. The '{high}' group is the clearest place to focus retention."
+            f"customers. Customers {high} are the clearest place to focus retention."
         )
 
     return {
         "insight_title": title,
-        "insight_body": f"{comparison} {focus}",
+        "insight_body": body,
         "summary_text": summary,
         "source": "WhyGraph rules (no AI)"
     }

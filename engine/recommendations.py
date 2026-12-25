@@ -1,30 +1,29 @@
 def generate_recommendations(persona: str, segment_info: dict, anomaly_info: dict) -> list:
     """
-    Generates dynamic, data-driven action recommendations based on persona perspective
-    and current empirical segment findings.
+    Four next steps for the persona, in priority order. The first uses the
+    current highest-churn segment and, for executives, the revenue at risk.
     """
-    highest_seg = segment_info["highest_segment"]
-    highest_rate = segment_info["highest_rate"]
-    annual_risk = anomaly_info["annual_revenue_at_risk"]
+    group = "customers " + segment_info.get("highest_phrase", f"in the {segment_info['highest_segment']} group")
+    rate = segment_info["highest_rate"]
+    at_risk = anomaly_info["annual_revenue_at_risk"]
 
     if persona == "Executive":
         return [
-            f"Prioritize retention funding targeting the high-risk '{highest_seg}' segment (churning at {highest_rate:.1f}%).",
-            f"Protect the estimated ${annual_risk:,.0f} in annual revenue at risk among active customers through annual contract incentives.",
-            "Establish cross-functional retention SLA between Marketing, Customer Success, and Pricing teams.",
-            "Deploy prediction model risk scores to trigger executive intervention for high-value enterprise accounts."
+            f"Put retention budget into {group} first. They churn at {rate:.1f}%.",
+            f"Set a target against the ${at_risk:,.0f} of annual revenue at risk among active customers.",
+            "Pilot a one-year contract offer with a control group before rolling it out.",
+            "Agree who owns follow-up on high-risk customers across Marketing, Customer Success and Pricing."
         ]
-    elif persona == "Business Analyst":
+    if persona == "Business Analyst":
         return [
-            f"Drill down into factor interactions for '{highest_seg}' customers (e.g. Month-to-Month + Fiber Optic + No Support).",
-            "Validate XGBoost feature importances against SHAP directional impact values for contract tenure variables.",
-            "Audit payment method friction points (e.g. Electronic Check failure rates and involuntary churn).",
-            "Conduct A/B testing on contract conversion incentives to quantify elasticity."
+            f"Break {group} ({rate:.1f}% churn) down by tenure and internet service.",
+            "Compare the SHAP ranking with raw segment churn, and look into any driver where they disagree.",
+            "Choose a decision threshold from the cost of a missed churner against the cost of a wasted call.",
+            "Design an A/B test for the contract offer, since these patterns are associations, not proven causes."
         ]
-    else:  # Customer Success
-        return [
-            f"Launch immediate proactive outreach campaign for all '{highest_seg}' accounts in their first 90 days.",
-            "Target early-tenure customers (< 12 months) with dedicated onboarding support and regular health checks.",
-            "Implement automated alert triggers for customers lacking Tech Support and Security add-ons.",
-            "Utilize the At-Risk Customer Watchlist below to assign high-priority cases to CSM accounts."
-        ]
+    return [
+        f"Contact active {group} first. They churn at {rate:.1f}%.",
+        "Give every customer in their first 12 months an onboarding check-in.",
+        "Offer a tech support or online security trial to internet customers who have neither.",
+        "Work through the At-risk customers tab from the top and record the outcome of each call."
+    ]

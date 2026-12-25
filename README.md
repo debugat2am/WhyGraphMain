@@ -26,11 +26,12 @@ The two models are effectively tied. Annual revenue already lost to churn is **$
 |---|---|
 | ![What-If Risk Explorer](docs/screenshots/what-if.png) | ![At-risk watchlist](docs/screenshots/watchlist.png) |
 
-![SHAP feature breakdown](docs/screenshots/shap.png)
+![Why customers leave](docs/screenshots/shap.png)
 
 ## What's inside
 
-- **Persona-aware dashboard** — Executive, Business Analyst, and Customer Success views, each surfacing different KPIs, interactive tools, and recommended actions from the same underlying analysis.
+- **The why graph** — overall churn branching to the worst-hit group in each category, with branch thickness showing how many customers were lost.
+- **Persona-aware dashboard** — Executive, Business Analyst, and Customer Success views, each with its own KPIs, next steps, and tool (contract simulator, model check, at-risk customer list). Light and dark themes.
 - **Real predictive model** — an XGBoost classifier, trained by `train.py` and loaded by the app, with an adjustable decision threshold. It is benchmarked against Logistic Regression with 5-fold cross-validation; on this dataset the two are effectively tied (ROC-AUC ≈ 0.85).
 - **Genuine explainability, not just heuristics** — global and per-customer feature attribution computed with `shap.TreeExplainer` (real Shapley values), shown alongside the native XGBoost importance ranking for comparison.
 - **What-If Risk Explorer** — build a hypothetical customer profile with live controls and get an instant churn probability plus the specific SHAP-attributed factors driving that score.
@@ -49,6 +50,11 @@ WhyGraph/
 ├── data/
 │   └── Telco-Customer-Churn.csv
 ├── models/                       # Saved model, per-customer scores and metrics
+├── ui/
+│   ├── theme.py                  # Colors and CSS
+│   └── charts.py                 # Why graph and Plotly charts
+├── .streamlit/config.toml        # Light and dark themes, fonts
+├── static/                       # Bundled fonts (SIL Open Font License)
 ├── engine/
 │   ├── data.py                   # Dataset loading and cleaning
 │   ├── scoring.py                # Models, cross-validation, threshold metrics, watchlist,
@@ -59,7 +65,6 @@ WhyGraph/
 │   ├── explainability.py         # SHAP global and per-customer explanations
 │   ├── confidence.py             # Weighted composite confidence scoring
 │   ├── formatting.py             # Escapes AI output before display
-│   ├── persona.py                # Persona titles and focus
 │   ├── recommendations.py        # Persona-specific actions
 │   └── report.py                 # Downloadable HTML report
 ├── llm/

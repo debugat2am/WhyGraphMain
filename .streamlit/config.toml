@@ -1,0 +1,38 @@
+[server]
+enableStaticServing = true
+
+[theme]
+font = "IBM Plex Sans"
+headingFont = "Bricolage Grotesque"
+headingFontWeights = [700, 650, 650]
+headingFontSizes = ["2.1rem", "1.5rem", "1.15rem"]
+baseRadius = "6px"
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/ibm-plex-sans-latin-wght-normal.woff2"
+weight = "100 700"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Bricolage Grotesque"
+url = "app/static/bricolage-grotesque-latin-wght-normal.woff2"
+weight = "200 800"
+style = "normal"
+
+# Keep these colors in step with ui/theme.py, which styles the charts.
+[theme.light]
+primaryColor = "#00699E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF3F6"
+textColor = "#15303D"
+borderColor = "#CFDCE2"
+
+[theme.dark]
+primaryColor = "#2A86B8"
+backgroundColor = "#0F2530"
+secondaryBackgroundColor = "#19343F"
+textColor = "#E6EFF3"
+borderColor = "#34515E"

@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 import numpy as np
 
@@ -30,7 +32,63 @@ def clean_feature_name(raw_name: str) -> str:
         return name_map[raw_name]
     
     # Generic replacement
-    return raw_name.replace("_", ": ").replace("No internet service", "No Internet")
+    spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw_name)
+    return spaced.replace("_", ": ").replace("No internet service", "No Internet")
+
+
+DIMENSION_LABELS = {
+    "Contract": "Contract",
+    "PaymentMethod": "Payment method",
+    "InternetService": "Internet service",
+    "TechSupport": "Tech support",
+    "OnlineSecurity": "Online security",
+    "SeniorCitizen": "Senior citizen"
+}
+
+# Values that mean nothing without their column name ("No", "1").
+SEGMENT_LABELS = {
+    ("InternetService", "No"): "No internet",
+    ("InternetService", "DSL"): "DSL internet",
+    ("InternetService", "Fiber optic"): "Fiber optic internet",
+    ("TechSupport", "No"): "No tech support",
+    ("TechSupport", "Yes"): "Has tech support",
+    ("OnlineSecurity", "No"): "No online security",
+    ("OnlineSecurity", "Yes"): "Has online security",
+    ("SeniorCitizen", "0"): "Under 65",
+    ("SeniorCitizen", "1"): "Senior (65+)"
+}
+
+
+# Completes the sentence "Customers ... churn at 42.7%".
+SEGMENT_PHRASES = {
+    ("Contract", "Month-to-month"): "on month-to-month contracts",
+    ("Contract", "One year"): "on one-year contracts",
+    ("Contract", "Two year"): "on two-year contracts",
+    ("PaymentMethod", "Electronic check"): "paying by electronic check",
+    ("PaymentMethod", "Mailed check"): "paying by mailed check",
+    ("PaymentMethod", "Bank transfer (automatic)"): "paying by automatic bank transfer",
+    ("PaymentMethod", "Credit card (automatic)"): "paying by automatic credit card",
+    ("InternetService", "No"): "without internet",
+    ("InternetService", "DSL"): "with DSL internet",
+    ("InternetService", "Fiber optic"): "with fiber optic internet",
+    ("TechSupport", "No"): "without tech support",
+    ("TechSupport", "Yes"): "with tech support",
+    ("TechSupport", "No internet service"): "without internet",
+    ("OnlineSecurity", "No"): "without online security",
+    ("OnlineSecurity", "Yes"): "with online security",
+    ("OnlineSecurity", "No internet service"): "without internet",
+    ("SeniorCitizen", "0"): "under 65",
+    ("SeniorCitizen", "1"): "aged 65 or over"
+}
+
+
+def segment_phrase(dimension: str, value) -> str:
+    return SEGMENT_PHRASES.get((dimension, str(value)), f"in the {value} group")
+
+
+def segment_label(dimension: str, value) -> str:
+    """Readable name for a segment value, e.g. ("TechSupport", "No") -> "No tech support"."""
+    return SEGMENT_LABELS.get((dimension, str(value)), str(value))
 
 
 def get_feature_directional_impact(df: pd.DataFrame, feature: str) -> str:
@@ -39,10 +97,10 @@ def get_feature_directional_impact(df: pd.DataFrame, feature: str) -> str:
         if df[feature].dtype in [np.float64, np.int64, int, float]:
             corr = df[feature].corr(df["Churn_Flag"])
             if corr > 0.05:
-                return "🔴 Increases Risk"
+                return "Raises risk"
             elif corr < -0.05:
-                return "🟢 Decreases Risk"
-            return "🟡 Neutral Impact"
+                return "Lowers risk"
+            return "No clear direction"
     
     # Check if it's a one-hot encoded column split by '_'
     if "_" in feature:
@@ -55,10 +113,10 @@ def get_feature_directional_impact(df: pd.DataFrame, feature: str) -> str:
                 sub_rate = sub_df["Churn_Flag"].mean()
                 other_rate = other_df["Churn_Flag"].mean()
                 if sub_rate > other_rate + 0.05:
-                    return "🔴 Increases Risk"
+                    return "Raises risk"
                 elif sub_rate < other_rate - 0.05:
-                    return "🟢 Decreases Risk"
-    return "🟡 Moderate Signal"
+                    return "Lowers risk"
+    return "No clear direction"
 
 
 def analyze_feature_importance(importance_df: pd.DataFrame, df: pd.DataFrame, top_n: int = 8) -> pd.DataFrame:
@@ -114,62 +172,56 @@ def analyze_segment_churn(df: pd.DataFrame, selected_segment: str) -> dict:
 
 
 def extract_evidence_insights(df: pd.DataFrame, selected_segment: str = None) -> list:
-    """Dynamically generates structured evidence statements with category badges and clear formatting."""
-    evidence_lines = []
+    """Evidence statements computed from the data, starting with the selected dimension."""
+    dimensions = ["Contract", "PaymentMethod", "TechSupport"]
+    if selected_segment:
+        dimensions = [selected_segment] + [d for d in dimensions if d != selected_segment]
 
-    # Dynamic selected segment insight first if provided
-    if selected_segment and selected_segment in df.columns:
-        seg_res = analyze_segment_churn(df, selected_segment)
-        evidence_lines.append({
-            "category": f"Focused Dimension ({selected_segment})",
-            "badge": "🎯 Focus Segment",
-            "text": f"<b>{seg_res['highest_segment']}</b> exhibits <b>{seg_res['highest_rate']:.1f}%</b> churn rate vs <b>{seg_res['lowest_rate']:.1f}%</b> for <b>{seg_res['lowest_segment']}</b>."
+    evidence = []
+    for dimension in dimensions:
+        if dimension not in df.columns:
+            continue
+        seg = analyze_segment_churn(df, dimension)
+        name = DIMENSION_LABELS.get(dimension, dimension)
+        evidence.append({
+            "category": name,
+            "badge": name,
+            "text": (
+                f"Customers <b>{segment_phrase(dimension, seg['highest_segment'])}</b> churn at "
+                f"<b>{seg['highest_rate']:.1f}%</b>, against <b>{seg['lowest_rate']:.1f}%</b> for those "
+                f"<b>{segment_phrase(dimension, seg['lowest_segment'])}</b>."
+            )
         })
 
-    # Contract evidence
-    if "Contract" in df.columns:
-        contract_churn = df.groupby("Contract")["Churn_Flag"].mean().mul(100).sort_values(ascending=False)
-        if len(contract_churn) >= 2:
-            evidence_lines.append({
-                "category": "Contract Commitment",
-                "badge": "📌 Contract Risk",
-                "text": f"<b>{contract_churn.index[0]}</b> customers show <b>{contract_churn.iloc[0]:.1f}%</b> churn rate vs <b>{contract_churn.iloc[-1]:.1f}%</b> for <b>{contract_churn.index[-1]}</b>."
-            })
-
-    # Tenure evidence
     if "tenure" in df.columns:
-        early_cust = df[df["tenure"] <= 12]
-        late_cust = df[df["tenure"] > 36]
-        if len(early_cust) > 0 and len(late_cust) > 0:
-            early_rate = early_cust["Churn_Flag"].mean() * 100
-            late_rate = late_cust["Churn_Flag"].mean() * 100
-            evidence_lines.append({
-                "category": "Tenure Risk Window",
-                "badge": "⏱️ Early Tenure",
-                "text": f"First-year customers experience <b>{early_rate:.1f}%</b> churn rate vs <b>{late_rate:.1f}%</b> among long-term (3+ yrs) customers."
+        early, late = df[df["tenure"] <= 12], df[df["tenure"] > 36]
+        if len(early) > 0 and len(late) > 0:
+            evidence.insert(1, {
+                "category": "Tenure",
+                "badge": "Tenure",
+                "text": (
+                    f"Customers in their <b>first year</b> churn at <b>{early['Churn_Flag'].mean() * 100:.1f}%</b>, "
+                    f"against <b>{late['Churn_Flag'].mean() * 100:.1f}%</b> after three years."
+                )
             })
 
-    # Payment Method evidence
-    if "PaymentMethod" in df.columns:
-        pm_churn = df.groupby("PaymentMethod")["Churn_Flag"].mean().mul(100).sort_values(ascending=False)
-        if len(pm_churn) >= 1:
-            evidence_lines.append({
-                "category": "Payment Method Friction",
-                "badge": "💳 Payment Channel",
-                "text": f"<b>{pm_churn.index[0]}</b> users lead churn at <b>{pm_churn.iloc[0]:.1f}%</b> churn rate."
-            })
+    return evidence
 
-    # Tech Support evidence
-    if "TechSupport" in df.columns:
-        ts_churn = df.groupby("TechSupport")["Churn_Flag"].mean().mul(100).sort_values(ascending=False)
-        if len(ts_churn) >= 1:
-            evidence_lines.append({
-                "category": "Support Vulnerability",
-                "badge": "🛠️ Tech Support",
-                "text": f"Customers in the <b>{ts_churn.index[0]} TechSupport</b> group exhibit <b>{ts_churn.iloc[0]:.1f}%</b> churn rate."
-            })
 
-    return evidence_lines
+def strongest_segments(df: pd.DataFrame, dimensions=None) -> list:
+    """The highest-churn group in each dimension, worst first. Drives the why graph."""
+    rows = []
+    for dimension in dimensions or ["Contract", "InternetService", "PaymentMethod", "TechSupport", "OnlineSecurity"]:
+        if dimension in df.columns:
+            top = analyze_segment_churn(df, dimension)["segment_df"].iloc[0]
+            rows.append({
+                "dimension": DIMENSION_LABELS.get(dimension, dimension),
+                "segment": segment_label(dimension, top[dimension]),
+                "customers": int(top["Customers"]),
+                "churned": int(top["Churned"]),
+                "churn_rate": float(top["Churn_Rate"])
+            })
+    return sorted(rows, key=lambda r: r["churn_rate"], reverse=True)
 
 
 def derive_recommended_intervention(row: pd.Series) -> str:

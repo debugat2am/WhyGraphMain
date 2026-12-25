@@ -12,7 +12,9 @@ if PROJECT_ROOT not in sys.path:
 from streamlit.testing.v1 import AppTest
 
 from engine.data import load_customers
+from engine.explainability import encode_customer_row
 from engine.report import generate_html_report
+from engine.root_cause import DIMENSION_LABELS
 
 APP = os.path.join(PROJECT_ROOT, "app.py")
 GEMINI_RESULT = {
@@ -52,7 +54,7 @@ class TestApp(unittest.TestCase):
         self.assertGreater(float(self.metrics(at)["Recall (Sensitivity)"]), recall_before + 0.15)
 
         for persona in ["Business Analyst", "Customer Success"]:
-            at.sidebar.selectbox[0].set_value(persona).run()
+            at.segmented_control(key="persona").set_value(persona).run()
             self.assertFalse(at.exception, persona)
 
         watchlist = next(d.value for d in at.dataframe if "customerID" in d.value.columns)
@@ -60,15 +62,40 @@ class TestApp(unittest.TestCase):
         self.assertGreater(len(watchlist), 0)
         self.assertEqual(churned.loc[watchlist["customerID"]].sum(), 0)
 
-    def test_runs_from_another_folder_with_sections_hidden(self):
+    def test_runs_from_another_folder(self):
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)
         os.chdir(tempfile.gettempdir())
+        self.run_app()
+
+    def test_every_category_updates_the_headline_in_plain_words(self):
         at = self.run_app()
-        for box in at.sidebar.checkbox:
-            box.uncheck()
-        at.run()
+        for dimension in DIMENSION_LABELS:
+            at.selectbox(key="segment").set_value(dimension).run()
+            self.assertFalse(at.exception, dimension)
+            headline = next(m.value for m in at.markdown if "wg-finding" in m.value)
+            self.assertNotIn(" group", headline)  # the fallback wording, used when a phrase is missing
+
+    def test_no_internet_customer_cannot_have_internet_add_ons(self):
+        at = self.run_app()
+        with patch("engine.explainability.encode_customer_row", wraps=encode_customer_row) as encode:
+            next(b for b in at.main.selectbox if b.label == "Internet service").set_value("No").run()
         self.assertFalse(at.exception)
+        profile = encode.call_args.args[0]
+        for column in ("TechSupport", "OnlineSecurity", "OnlineBackup", "StreamingTV"):
+            self.assertEqual(profile[column], "No internet service")
+
+    def test_chat_is_off_without_a_key_and_failed_answers_are_not_saved(self):
+        at = self.run_app()
+        self.assertTrue(at.chat_input[0].disabled)
+
+        os.environ["GEMINI_API_KEY"] = "fake"
+        at = self.run_app()
+        with patch("llm.chat_assistant.answer_question", return_value={"answer": "x", "source": "", "error": "quota"}):
+            next(b for b in at.button if b.label == "Why is churn high?").click().run()
+        self.assertFalse(at.exception)
+        self.assertIn("quota", at.error[0].value)
+        self.assertEqual(len(at.chat_message), 0)
 
     def test_works_without_api_key(self):
         with patch("engine.report.generate_html_report", wraps=generate_html_report) as report:
