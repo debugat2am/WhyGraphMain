@@ -8,11 +8,11 @@ def calculate_confidence_score(
     total_samples: int = 7000
 ) -> dict:
     """
-    Computes a composite confidence score (60%-95%) evaluating model validation score (AUC/Recall),
+    Computes a composite confidence score (0%-95%) evaluating model validation score (AUC/Recall),
     evidence separation strength (segment gap), and data volume support.
     """
-    # Baseline confidence from model ROC-AUC (weighted 60%)
-    model_score = auc * 100 * 0.60
+    # Model skill above chance (weighted 60%): AUC 0.5 is a coin flip and earns nothing
+    model_score = max(0.0, (auc - 0.5) / 0.5) * 100 * 0.60
 
     # Recall score contribution (weighted 20%)
     recall_score = recall * 100 * 0.20
@@ -26,8 +26,8 @@ def calculate_confidence_score(
 
     composite_score = model_score + recall_score + gap_score + sample_score
 
-    # Bound within [60, 95]
-    final_confidence = int(min(95, max(60, round(composite_score))))
+    # Cap at 95 (never certain); no floor, so weak evidence shows as weak
+    final_confidence = int(min(95, max(0, round(composite_score))))
 
     if final_confidence >= 85:
         confidence_label = "High Confidence Signal"
@@ -35,9 +35,12 @@ def calculate_confidence_score(
     elif final_confidence >= 75:
         confidence_label = "Moderate-High Confidence Signal"
         explanation = "Supported by reliable predictive drivers and clear risk clustering."
-    else:
+    elif final_confidence >= 60:
         confidence_label = "Moderate Confidence Signal"
         explanation = "Evidence supports targeted hypothesis; recommend monitoring secondary variables."
+    else:
+        confidence_label = "Low Confidence Signal"
+        explanation = "Model or segment evidence is weak; gather more signals before acting on it."
 
     return {
         "confidence_pct": final_confidence,

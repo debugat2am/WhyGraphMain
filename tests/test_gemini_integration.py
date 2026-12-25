@@ -240,7 +240,7 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
         
         anomaly_res = detect_kpi_anomalies(df)
         self.assertGreater(anomaly_res["total_customers"], 7000)
-        self.assertGreater(anomaly_res["annual_revenue_at_risk"], 1000000)
+        self.assertGreater(anomaly_res["annual_revenue_lost"], 1000000)
 
         seg_res = analyze_segment_churn(df, "Contract")
         self.assertEqual(seg_res["highest_segment"], "Month-to-month")

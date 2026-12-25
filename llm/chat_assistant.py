@@ -84,14 +84,18 @@ def _build_context_block(context: dict) -> str:
     rev_risk = context.get("annual_revenue_at_risk")
     if rev_risk is not None:
         if isinstance(rev_risk, (int, float)):
-            lines.append(f"Annual Revenue at Risk: ${rev_risk:,.0f}")
+            lines.append(f"Annual Revenue at Risk (active customers' charges x churn probability): ${rev_risk:,.0f}")
         else:
             lines.append(f"Annual Revenue at Risk: {rev_risk}")
+
+    rev_lost = context.get("annual_revenue_lost")
+    if rev_lost is not None:
+        lines.append(f"Annual Revenue Lost (customers who already churned): ${rev_lost:,.0f}")
 
     auc = context.get("auc")
     recall = context.get("recall")
     if auc is not None and recall is not None:
-        lines.append(f"Model Predictive Accuracy: ROC-AUC {auc:.3f}, Recall {recall * 100:.1f}%")
+        lines.append(f"Model Predictive Accuracy: ROC-AUC {auc:.3f}, Recall {recall * 100:.1f}% at a {context.get('threshold', 0.5):.0%} decision threshold")
     elif auc is not None:
         lines.append(f"Model Predictive Accuracy: ROC-AUC {auc:.3f}")
 
@@ -101,6 +105,8 @@ def _build_context_block(context: dict) -> str:
         xgb_auc = bench.get("xgboost_auc", 0)
         log_auc = bench.get("logreg_auc", 0)
         lines.append(f"Model Benchmark: XGBoost ROC-AUC {xgb_auc:.3f} vs Logistic Regression Baseline {log_auc:.3f}")
+        if bench.get("verdict"):
+            lines.append(f"Benchmark Verdict: {bench['verdict']}")
 
     # Dimension & Risk Segments
     dimension = context.get("selected_dimension", "Contract")
@@ -220,10 +226,10 @@ def answer_question(
             "You are WhyGraph AI, an expert executive decision-support assistant embedded in a customer churn analytics dashboard.\n"
             "Your objective is to provide clear, professional, natural-language business analysis (2-4 sentences) grounded STRICTLY in the supplied computed metrics.\n\n"
             "CRITICAL RULES FOR RESPONSE FORMATTING:\n"
-            "1. GROUNDING & CONSISTENT METRICS: Answer ONLY using the facts listed below. Preserve all exact figures, currency values, and percentages (e.g., **42.7%**, **$1,669,570**, **7,032**). Report ONLY the single exact annual revenue at risk figure provided in the facts. Never present two different values or introduce external numbers.\n"
+            "1. GROUNDING & CONSISTENT METRICS: Answer ONLY using the facts listed below. Preserve all exact figures, currency values, and percentages exactly as given in the facts. Annual revenue lost (already churned) and annual revenue at risk (active customers) are different figures: never swap, add or confuse them, and never introduce external numbers.\n"
             "2. NO CODE LEAKS: NEVER reproduce internal code names, raw Python variable names, or concatenated field names "
             "(e.g., NEVER write 'annualrevenueatriskacross', 'totalcustomers', 'PredictiveSHAPAnalysis', 'Tenure(Months)', 'Churn_Flag', or similar code syntax).\n"
-            "3. CLEAN MARKDOWN FORMATTING: Use clean, standard Markdown bolding on key business terms, segment names, and numeric values (e.g., **42.7%**, **Month-to-Month Contract**, **$1,669,570**). Do NOT output raw JSON, Python dictionaries, serialization artifacts, or broken code blocks.\n"
+            "3. CLEAN MARKDOWN FORMATTING: Use clean, standard Markdown bolding on key business terms, segment names, and numeric values (e.g., **Month-to-Month Contract**). Do NOT output raw JSON, Python dictionaries, serialization artifacts, or broken code blocks.\n"
             "4. NATURAL EXECUTIVE STYLE: Write in smooth, executive-ready English paragraphs. Explain risk, drivers, financial impact, or recommended steps clearly."
         )
         prompt = (

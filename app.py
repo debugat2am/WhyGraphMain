@@ -1,14 +1,10 @@
 import os
 import streamlit as st
 import pandas as pd
-import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-from xgboost import XGBClassifier
 from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
-from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import roc_auc_score, recall_score, precision_score, confusion_matrix
+from sklearn.metrics import roc_auc_score
 
 try:
     from dotenv import load_dotenv
@@ -49,6 +45,17 @@ from engine.explainability import (
     SHAP_AVAILABLE
 )
 from engine.report import generate_html_report
+from engine.scoring import (
+    active_watchlist,
+    build_logreg_model,
+    build_xgb_model,
+    cross_validate_models,
+    describe_benchmark,
+    encode_features,
+    simulate_contract_conversion,
+    threshold_metrics,
+    with_one_year_contract
+)
 from llm.narrative import generate_narrative
 from llm.chat_assistant import answer_question
 
@@ -335,6 +342,23 @@ persona = st.sidebar.selectbox(
 
 st.sidebar.divider()
 
+st.sidebar.subheader("Model Settings")
+
+decision_threshold = st.sidebar.slider(
+    "Decision Threshold",
+    min_value=0.10,
+    max_value=0.90,
+    value=0.50,
+    step=0.05,
+    key="decision_threshold",
+    help=(
+        "Customers at or above this churn probability are flagged. Lower it to catch more "
+        "churners (higher recall) at the cost of more false alarms (lower precision)."
+    )
+)
+
+st.sidebar.divider()
+
 st.sidebar.subheader("Dashboard Sections")
 
 show_customer_data = st.sidebar.checkbox(
@@ -447,31 +471,8 @@ st.info(f"**{persona} View** — {persona_config['focus']}")
 @st.cache_resource
 def train_model(data):
 
-    model_df = data.copy()
-
-    X = model_df.drop(
-        columns=[
-            "Churn",
-            "Churn_Flag",
-            "customerID"
-        ],
-        errors="ignore"
-    )
-
-    y = model_df["Churn_Flag"]
-
-    # One-hot encoding
-    X = pd.get_dummies(
-        X,
-        drop_first=True
-    )
-
-    X = X.replace(
-        [np.inf, -np.inf],
-        np.nan
-    )
-
-    X = X.fillna(0)
+    X = encode_features(data)
+    y = data["Churn_Flag"]
 
     X_train, X_test, y_train, y_test = train_test_split(
         X,
@@ -481,66 +482,20 @@ def train_model(data):
         stratify=y
     )
 
-    model = XGBClassifier(
-        n_estimators=180,
-        max_depth=4,
-        learning_rate=0.05,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        objective="binary:logistic",
-        eval_metric="logloss",
-        random_state=42,
-        n_jobs=4
-    )
-
-    model.fit(
-        X_train,
-        y_train
-    )
-
-    predictions = model.predict_proba(
-        X_test
-    )[:, 1]
-
-    predicted_labels = (
-        predictions >= 0.5
-    ).astype(int)
-
-    auc = roc_auc_score(
-        y_test,
-        predictions
-    )
-
-    recall = recall_score(
-        y_test,
-        predicted_labels
-    )
-
-    precision = precision_score(
-        y_test,
-        predicted_labels
-    )
-
-    cm = confusion_matrix(
-        y_test,
-        predicted_labels
-    )
-    tn, fp, fn, tp = cm.ravel()
+    model = build_xgb_model().fit(X_train, y_train)
+    logreg = build_logreg_model().fit(X_train, y_train)
 
     importance = pd.DataFrame({
         "Feature": X.columns,
         "Importance": model.feature_importances_
-    })
+    }).sort_values("Importance", ascending=False)
 
-    importance = importance.sort_values(
-        "Importance",
-        ascending=False
-    )
+    # Score every customer with a model that never saw them in training, so the
+    # watchlist and revenue at risk aren't inflated by memorized outcomes.
+    cv = cross_validate_models(X, y, with_one_year_contract(X, data))
 
-    # Compute full dataset risk probabilities and operational recommendations for CS table / export
-    full_probs = model.predict_proba(X)[:, 1]
     risk_df = data.copy()
-    risk_df["Churn_Probability"] = (full_probs * 100).round(1)
+    risk_df["Churn_Probability"] = (cv["oof"] * 100).round(1)
     risk_df["Risk_Category"] = pd.cut(
         risk_df["Churn_Probability"],
         bins=[-1, 35, 65, 100],
@@ -548,46 +503,48 @@ def train_model(data):
     )
     risk_df["Recommended_Intervention"] = risk_df.apply(derive_recommended_intervention, axis=1)
 
-    cm_dict = {
-        "tn": int(tn),
-        "fp": int(fp),
-        "fn": int(fn),
-        "tp": int(tp),
-        "precision": float(precision),
-        "test_samples": int(len(y_test))
-    }
-
     # Real SHAP explainer for genuine (non-heuristic) feature attribution,
     # used for both the global driver view and the per-customer what-if explainer.
     shap_explainer = build_shap_explainer(model)
-    shap_importance_df = global_shap_importance(shap_explainer, X, sample_size=1000)
 
-    # Lightweight Logistic Regression baseline, purely to demonstrate that
-    # XGBoost was chosen deliberately rather than by default -- standard
-    # practice for justifying a model choice to technical reviewers.
-    scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled = scaler.transform(X_test)
-    baseline_model = LogisticRegression(max_iter=1000, random_state=42)
-    baseline_model.fit(X_train_scaled, y_train)
-    baseline_preds = baseline_model.predict_proba(X_test_scaled)[:, 1]
-    baseline_auc = roc_auc_score(y_test, baseline_preds)
-    baseline_recall = recall_score(y_test, (baseline_preds >= 0.5).astype(int))
-
-    benchmark = {
-        "xgboost_auc": float(auc),
-        "xgboost_recall": float(recall),
-        "logreg_auc": float(baseline_auc),
-        "logreg_recall": float(baseline_recall)
+    return {
+        "model": model,
+        "importance": importance,
+        "model_columns": X.columns,
+        "risk_df": risk_df,
+        "cv": cv,
+        "y_test": y_test,
+        "xgb_test_probs": model.predict_proba(X_test)[:, 1],
+        "logreg_test_probs": logreg.predict_proba(X_test)[:, 1],
+        "shap_explainer": shap_explainer,
+        "shap_importance_df": global_shap_importance(shap_explainer, X, sample_size=1000)
     }
 
-    return model, importance, auc, recall, X.columns, risk_df, cm_dict, shap_explainer, shap_importance_df, benchmark
 
+trained = train_model(df)
+model = trained["model"]
+importance = trained["importance"]
+model_columns = trained["model_columns"]
+risk_df = trained["risk_df"]
+cv_res = trained["cv"]
+shap_explainer = trained["shap_explainer"]
+shap_importance_df = trained["shap_importance_df"]
 
-(
-    model, importance, auc, recall, model_columns, risk_df, cm_dict,
-    shap_explainer, shap_importance_df, benchmark
-) = train_model(df)
+# Holdout metrics at the threshold chosen in the sidebar
+auc = roc_auc_score(trained["y_test"], trained["xgb_test_probs"])
+cm_dict = threshold_metrics(trained["y_test"], trained["xgb_test_probs"], decision_threshold)
+logreg_metrics = threshold_metrics(trained["y_test"], trained["logreg_test_probs"], decision_threshold)
+recall = cm_dict["recall"]
+
+# Confidence uses recall at a fixed 50% threshold: otherwise flagging more
+# customers would raise "confidence" without any better evidence.
+confidence_recall = threshold_metrics(trained["y_test"], trained["xgb_test_probs"], 0.5)["recall"]
+
+benchmark = {
+    "xgboost_auc": cv_res["xgboost_cv_auc"],
+    "logreg_auc": cv_res["logreg_cv_auc"],
+    "verdict": describe_benchmark(cv_res["xgboost_cv_auc"], cv_res["logreg_cv_auc"])
+}
 
 top_shap_feature = (
     clean_feature_name(shap_importance_df.iloc[0]["Feature"])
@@ -599,7 +556,7 @@ top_shap_feature = (
 # BUSINESS HEALTH & KPI SIGNAL
 # ============================================================
 
-anomaly_res = detect_kpi_anomalies(df)
+anomaly_res = detect_kpi_anomalies(df, cv_res["oof"])
 
 if show_customer_data:
 
@@ -609,7 +566,7 @@ if show_customer_data:
     )
 
     if persona == "Executive":
-        c1, c2, c3, c4 = st.columns(4)
+        c1, c2, c3, c4, c5 = st.columns(5)
         with c1:
             st.metric("Total Customers", f"{anomaly_res['total_customers']:,}")
         with c2:
@@ -617,7 +574,17 @@ if show_customer_data:
         with c3:
             st.metric("Churned Customers", f"{anomaly_res['churned_customers']:,}")
         with c4:
-            st.metric("Annual Revenue at Risk", f"${anomaly_res['annual_revenue_at_risk']:,.0f}")
+            st.metric(
+                "Annual Revenue Lost",
+                f"${anomaly_res['annual_revenue_lost']:,.0f}",
+                help="Annualized charges of customers who have already churned."
+            )
+        with c5:
+            st.metric(
+                "Annual Revenue at Risk",
+                f"${anomaly_res['annual_revenue_at_risk']:,.0f}",
+                help="Active customers' annualized charges × their out-of-fold churn probability."
+            )
     else:
         c1, c2, c3, c4 = st.columns(4)
         with c1:
@@ -653,7 +620,7 @@ if show_prediction_model:
         unsafe_allow_html=True
     )
 
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
 
     with m1:
         st.metric("Model Architecture", "XGBoost Classifier")
@@ -664,10 +631,18 @@ if show_prediction_model:
     with m3:
         st.metric("Recall (Sensitivity)", f"{recall:.3f}")
 
+    with m4:
+        st.metric("Precision", f"{cm_dict['precision']:.3f}")
+
+    st.caption(
+        f"At the current {decision_threshold:.0%} decision threshold the model catches "
+        f"{recall:.0%} of churners and misses {1 - recall:.0%}. Adjust it in the sidebar."
+    )
+
     # Analyst View detailed ML diagnostics with Confusion Matrix
     if persona == "Business Analyst":
         with st.expander("🔍 Detailed Model Diagnostics & Confusion Matrix", expanded=True):
-            st.write("**Validation Confusion Matrix (20% Test Holdout Set — 1,409 Samples)**")
+            st.write(f"**Validation Confusion Matrix (20% Test Holdout Set — {cm_dict['test_samples']:,} Samples)**")
             cm_col1, cm_col2, cm_col3, cm_col4 = st.columns(4)
 
             with cm_col1:
@@ -715,24 +690,26 @@ if show_prediction_model:
                 f"Test Samples: **{cm_dict['test_samples']:,}**"
             )
 
-        with st.expander("📊 Model Benchmarking — Why XGBoost?", expanded=False):
+        with st.expander("📊 Model Benchmarking — XGBoost vs Logistic Regression", expanded=False):
             st.write(
-                "WhyGraph benchmarks XGBoost against a Logistic Regression baseline on the same "
-                "train/test split, so the model choice is justified by evidence rather than assumed."
+                f"{benchmark['verdict']}. ROC-AUC is the mean of 5 cross-validation folds; recall and "
+                f"precision are on the holdout set at the current {decision_threshold:.0%} threshold."
             )
             bench_col1, bench_col2 = st.columns(2)
             with bench_col1:
                 st.metric(
-                    "XGBoost ROC-AUC", f"{benchmark['xgboost_auc']:.3f}",
+                    "XGBoost ROC-AUC (5-fold CV)", f"{benchmark['xgboost_auc']:.3f}",
                     delta=f"{benchmark['xgboost_auc'] - benchmark['logreg_auc']:+.3f} vs baseline"
                 )
-                st.metric("XGBoost Recall", f"{benchmark['xgboost_recall']:.3f}")
+                st.metric("XGBoost Recall", f"{recall:.3f}")
+                st.metric("XGBoost Precision", f"{cm_dict['precision']:.3f}")
             with bench_col2:
-                st.metric("Logistic Regression ROC-AUC (baseline)", f"{benchmark['logreg_auc']:.3f}")
-                st.metric("Logistic Regression Recall (baseline)", f"{benchmark['logreg_recall']:.3f}")
+                st.metric("Logistic Regression ROC-AUC (5-fold CV)", f"{benchmark['logreg_auc']:.3f}")
+                st.metric("Logistic Regression Recall", f"{logreg_metrics['recall']:.3f}")
+                st.metric("Logistic Regression Precision", f"{logreg_metrics['precision']:.3f}")
             st.caption(
-                "XGBoost is retained as the production model when it improves on the linear baseline; "
-                "the comparison is re-run on every retrain so this claim stays honest as the data changes."
+                "WhyGraph's scores and SHAP explanations use XGBoost. When the two models are tied, "
+                "Logistic Regression is an equally valid and simpler choice."
             )
 
 
@@ -793,32 +770,31 @@ if show_segment_evidence:
         if SHAP_AVAILABLE and len(shap_importance_df) > 0:
             st.write(
                 "Unlike the importance chart above (which only ranks *how often* XGBoost splits on a "
-                "feature), these are actual Shapley values — the average magnitude and direction each "
-                "feature pushes an individual customer's predicted churn probability, computed with "
+                "feature), these are actual Shapley values — how far each feature moves an individual "
+                "customer's predicted churn risk, and in which direction, computed with "
                 "`shap.TreeExplainer` over a 1,000-customer sample."
             )
             shap_top = shap_importance_df.head(10).copy()
             shap_top["Clean_Feature"] = shap_top["Feature"].apply(clean_feature_name)
-            shap_top["Direction"] = shap_top["Mean_SHAP"].apply(
-                lambda v: "🔴 Raises churn risk" if v > 0 else "🟢 Lowers churn risk"
-            )
+            direction_colors = {"raises": "#dc2626", "lowers": "#16a34a", "mixed": "#9ca3af"}
 
             shap_fig = go.Figure(go.Bar(
                 x=shap_top["Mean_Abs_SHAP"][::-1],
                 y=shap_top["Clean_Feature"][::-1],
                 orientation="h",
-                marker_color=["#dc2626" if v > 0 else "#16a34a" for v in shap_top["Mean_SHAP"][::-1]]
+                marker_color=shap_top["Direction"].map(direction_colors)[::-1]
             ))
             shap_fig.update_layout(
                 title="Mean |SHAP value| — real Shapley feature attribution",
                 height=380,
-                xaxis_title="Mean |SHAP value| (impact on predicted churn probability)",
+                xaxis_title="Mean |SHAP value| (impact on churn log-odds)",
                 yaxis_title=""
             )
             st.plotly_chart(shap_fig, use_container_width=True)
             st.caption(
-                "Bar color shows the *average* direction of impact (red = tends to raise churn risk, "
-                "green = tends to lower it); bar length shows how strongly the feature moves the prediction."
+                "Bar color shows what having the feature, or more of it, does (red = raises churn risk, "
+                "green = lowers it, grey = no clear direction), based on the correlation between feature "
+                "value and SHAP value. Bar length shows how strongly the feature moves the prediction."
             )
         else:
             st.info(
@@ -884,7 +860,7 @@ if show_segment_evidence:
         st.markdown(
             '<div class="simulator-box">'
             '<b>Executive Retention & Revenue Recovery Simulator</b><br>'
-            '<span style="font-size:14px; opacity:0.85;">Simulate converting Month-to-Month customers to 1-Year contracts to project annual ARR saved.</span>',
+            '<span style="font-size:14px; opacity:0.85;">Simulate converting Month-to-Month customers to 1-Year contracts to project annual revenue kept. Active customers only.</span>',
             unsafe_allow_html=True
         )
 
@@ -898,21 +874,42 @@ if show_segment_evidence:
                 value=20,
                 step=5
             )
+            realized_share = st.slider(
+                "Share of the modeled churn drop caused by the contract itself (%)",
+                min_value=0,
+                max_value=100,
+                value=50,
+                step=10,
+                help=(
+                    "Customers who choose longer contracts are often more loyal already, so switching "
+                    "someone's contract rarely delivers the full modeled drop. 50% is a planning "
+                    "assumption, not a measured value; replace it with an A/B test result."
+                )
+            )
 
         with sim_col2:
-            mtm_customers = len(df[df["Contract"] == "Month-to-month"]) if "Contract" in df.columns else 3800
-            converted_count = int(mtm_customers * (target_conversion / 100.0))
-            avg_charge = anomaly_res["avg_monthly_charge"]
-            saved_churned_customers = int(converted_count * 0.315)
-            annual_rev_saved = saved_churned_customers * avg_charge * 12
+            sim = simulate_contract_conversion(
+                df,
+                cv_res["oof"],
+                cv_res["oof_one_year"],
+                conversion_rate=target_conversion / 100.0,
+                realized_share=realized_share / 100.0
+            )
 
             s1, s2, s3 = st.columns(3)
             with s1:
-                st.metric("Converted Accounts", f"{converted_count:,}")
+                st.metric("Converted Accounts", f"{sim['converted']:,}")
             with s2:
-                st.metric("Retained Customers", f"{saved_churned_customers:,}")
+                st.metric("Est. Customers Retained", f"{sim['retained']:,.0f}")
             with s3:
-                st.metric("Est. Annual ARR Saved", f"${annual_rev_saved:,.0f}")
+                st.metric("Est. Annual Revenue Kept", f"${sim['annual_revenue_saved']:,.0f}")
+
+            st.caption(
+                f"Based on {sim['active_mtm_customers']:,} active month-to-month customers. With their other "
+                f"attributes held fixed, the model scores them {sim['modeled_drop'] * 100:.1f} points lower on "
+                f"a one-year contract; {realized_share}% of that is assumed to be causal. This is a "
+                "correlation-based scenario, not a forecast, and excludes the cost of any discounts."
+            )
 
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -922,30 +919,29 @@ if show_segment_evidence:
             unsafe_allow_html=True
         )
 
-        st.write("Filter high-risk accounts and execute recommended outreach interventions.")
+        st.write("Active customers only, scored by models that never saw them in training (out-of-fold).")
 
         filter_col1, filter_col2 = st.columns([2, 3])
 
         with filter_col1:
             min_risk_pct = st.slider(
                 "Minimum Churn Probability Filter (%)",
-                min_value=30,
+                min_value=10,
                 max_value=90,
-                value=50,
-                step=5
+                value=int(round(decision_threshold * 100)),
+                step=5,
+                help="Starts at the sidebar's decision threshold."
             )
 
         with filter_col2:
             search_query = st.text_input("Search Customer ID", placeholder="e.g. 7590-VHVEG")
 
-        filtered_watchlist = risk_df[risk_df["Churn_Probability"] >= min_risk_pct].copy()
+        filtered_watchlist = active_watchlist(risk_df, min_risk_pct)
 
         if search_query:
             filtered_watchlist = filtered_watchlist[
                 filtered_watchlist["customerID"].astype(str).str.contains(search_query, case=False)
             ]
-
-        filtered_watchlist = filtered_watchlist.sort_values("Churn_Probability", ascending=False)
 
         cols_to_show = [
             "customerID",
@@ -959,7 +955,7 @@ if show_segment_evidence:
         ]
         cols_present = [c for c in cols_to_show if c in filtered_watchlist.columns]
 
-        st.write(f"Showing **{len(filtered_watchlist):,}** at-risk accounts matching filter (>= {min_risk_pct}% probability):")
+        st.write(f"Showing **{len(filtered_watchlist):,}** active at-risk accounts matching filter (>= {min_risk_pct}% probability):")
 
         st.dataframe(
             filtered_watchlist[cols_present],
@@ -994,6 +990,7 @@ if show_segment_evidence:
         auc=auc,
         recall=recall,
         selected_dimension=selected_segment,
+        threshold=decision_threshold,
         model_name=selected_model if 'selected_model' in locals() else None,
         api_key=active_api_key if 'active_api_key' in locals() else None
     )
@@ -1037,7 +1034,7 @@ if show_segment_evidence:
 
     conf_res = calculate_confidence_score(
         auc=auc,
-        recall=recall,
+        recall=confidence_recall,
         segment_gap=seg_res["gap"],
         total_samples=len(df)
     )
@@ -1129,7 +1126,7 @@ if show_whatif:
     })
 
     wi_row = encode_customer_row(base_profile, model_columns)
-    wi_explanation = explain_single_customer(shap_explainer, model, wi_row, top_n=6)
+    wi_explanation = explain_single_customer(shap_explainer, model, wi_row, top_n=6, raw_profile=base_profile)
     wi_probability = wi_explanation["probability"] * 100
 
     st.markdown("<br>", unsafe_allow_html=True)
@@ -1203,6 +1200,7 @@ if 'narrative_res' not in locals():
         auc=auc,
         recall=recall,
         selected_dimension="Contract",
+        threshold=decision_threshold,
         model_name=selected_model if 'selected_model' in locals() else None,
         api_key=active_api_key if 'active_api_key' in locals() else None
     )
@@ -1225,7 +1223,7 @@ st.markdown(
 )
 
 _report_evidence = evidence_items if "evidence_items" in locals() else extract_evidence_insights(df, "Contract")
-_report_conf = conf_res if "conf_res" in locals() else calculate_confidence_score(auc, recall, seg_res.get("gap", 15.0), len(df))
+_report_conf = conf_res if "conf_res" in locals() else calculate_confidence_score(auc, confidence_recall, seg_res.get("gap", 15.0), len(df))
 
 report_html = generate_html_report(
     persona=persona,
@@ -1237,7 +1235,8 @@ report_html = generate_html_report(
     evidence_items=_report_evidence,
     auc=auc,
     recall=recall,
-    top_feature=top_shap_feature
+    top_feature=top_shap_feature,
+    threshold=decision_threshold
 )
 
 st.download_button(
@@ -1279,10 +1278,12 @@ if show_chat:
         "persona": persona,
         "total_customers": anomaly_res["total_customers"],
         "churn_rate": anomaly_res["churn_rate"],
+        "annual_revenue_lost": anomaly_res["annual_revenue_lost"],
         "annual_revenue_at_risk": anomaly_res["annual_revenue_at_risk"],
         "auc": auc,
+        "threshold": decision_threshold,
         "recall": recall,
-        "benchmark": benchmark if "benchmark" in locals() else {},
+        "benchmark": benchmark,
         "selected_dimension": _active_segment,
         "highest_segment": _active_seg_res["highest_segment"],
         "highest_rate": _active_seg_res["highest_rate"],

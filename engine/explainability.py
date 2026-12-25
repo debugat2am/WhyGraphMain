@@ -27,30 +27,62 @@ def global_shap_importance(explainer, X: pd.DataFrame, sample_size: int = 1000) 
     Computes mean absolute SHAP value per feature across a sample of the
     dataset -- a real (not heuristic) measure of how much each feature
     moves the model's churn prediction, in either direction.
+
+    Direction comes from the correlation between a feature's value and its SHAP
+    value: does having more of it push risk up or down? (The average SHAP value
+    can't answer that; it mostly reflects how common the feature is.)
     """
     if explainer is None:
-        return pd.DataFrame(columns=["Feature", "Mean_Abs_SHAP", "Mean_SHAP"])
+        return pd.DataFrame(columns=["Feature", "Mean_Abs_SHAP", "Value_SHAP_Corr", "Direction"])
 
     sample = X.sample(min(sample_size, len(X)), random_state=42) if len(X) > sample_size else X
     shap_values = explainer.shap_values(sample)
     shap_values = np.array(shap_values)
 
+    values = sample.to_numpy(dtype=float)
+    correlations = [
+        np.corrcoef(values[:, i], shap_values[:, i])[0, 1]
+        if values[:, i].std() > 0 and shap_values[:, i].std() > 0 else 0.0
+        for i in range(values.shape[1])
+    ]
+
     result = pd.DataFrame({
         "Feature": X.columns,
         "Mean_Abs_SHAP": np.abs(shap_values).mean(axis=0),
-        "Mean_SHAP": shap_values.mean(axis=0)
+        "Value_SHAP_Corr": correlations
     })
+    result["Direction"] = np.select(
+        [result["Value_SHAP_Corr"] > 0.1, result["Value_SHAP_Corr"] < -0.1],
+        ["raises", "lowers"],
+        default="mixed"
+    )
 
     result = result.sort_values("Mean_Abs_SHAP", ascending=False).reset_index(drop=True)
     return result
 
 
-def explain_single_customer(explainer, model, X_row: pd.DataFrame, top_n: int = 6) -> dict:
+def _original_column(encoded_name: str, raw_columns) -> str:
+    """Maps an encoded column ("Contract_One year") back to its raw one ("Contract")."""
+    matches = [c for c in raw_columns if encoded_name == c or encoded_name.startswith(f"{c}_")]
+    return max(matches, key=len) if matches else encoded_name
+
+
+def explain_single_customer(
+    explainer,
+    model,
+    X_row: pd.DataFrame,
+    top_n: int = 6,
+    raw_profile: dict = None
+) -> dict:
     """
     Explains one customer's predicted churn probability using real SHAP
     contribution values. Returns the predicted probability, the model's
     base rate, and the top contributing features (signed, so callers can
     show which factors push risk up vs. down).
+
+    With raw_profile, SHAP values are summed per original column. This matters
+    because a one-hot baseline category (e.g. month-to-month) is encoded as all
+    zeros, so its effect lives entirely in columns whose value is 0.
     """
     probability = float(model.predict_proba(X_row)[:, 1][0])
 
@@ -69,21 +101,22 @@ def explain_single_customer(explainer, model, X_row: pd.DataFrame, top_n: int = 
         base_value = float(np.array(base_value).flatten()[0])
 
     contrib_df = pd.DataFrame({
-        "Feature": X_row.columns,
-        "Value": X_row.iloc[0].values,
+        "Feature": [_original_column(c, raw_profile or {}) for c in X_row.columns],
         "SHAP": shap_values
     })
+    contrib_df = contrib_df.groupby("Feature", as_index=False)["SHAP"].sum()
 
-    # Only show features that are actually "on" (1) for one-hot columns,
-    # or any nonzero numeric feature -- avoids listing 20 irrelevant
-    # "Feature_X = 0" rows for a one-hot encoded dataset.
-    contrib_df = contrib_df[contrib_df["Value"] != 0]
+    def label(feature):
+        # Categorical values are shown as "Column_value", matching the encoded names.
+        value = (raw_profile or {}).get(feature)
+        return f"{feature}_{value}" if isinstance(value, str) else feature
+
     contrib_df["Abs_SHAP"] = contrib_df["SHAP"].abs()
     contrib_df = contrib_df.sort_values("Abs_SHAP", ascending=False).head(top_n)
 
     contributions = [
         {
-            "feature": row["Feature"],
+            "feature": label(row["Feature"]),
             "shap_value": float(row["SHAP"]),
             "direction": "increases" if row["SHAP"] > 0 else "decreases"
         }

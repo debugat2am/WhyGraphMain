@@ -12,6 +12,7 @@ def generate_narrative(
     selected_dimension: str,
     model_name: str = None,
     api_key: str = None,
+    threshold: float = 0.5,
     **kwargs
 ) -> dict:
     """
@@ -24,6 +25,7 @@ def generate_narrative(
     lowest_rate = segment_info.get("lowest_rate", 2.8)
     churn_rate = anomaly_info.get("churn_rate", 26.5)
     rev_at_risk = anomaly_info.get("annual_revenue_at_risk", 0.0)
+    rev_lost = anomaly_info.get("annual_revenue_lost", 0.0)
 
     gemini_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
     if not gemini_key:
@@ -55,11 +57,12 @@ def generate_narrative(
             f"Active Persona: {persona}\n"
             f"Data Context:\n"
             f"- Overall Churn Rate: {churn_rate:.2f}%\n"
-            f"- Annual Revenue at Risk: ${rev_at_risk:,.0f}\n"
+            f"- Annual Revenue Lost (customers who already churned): ${rev_lost:,.0f}\n"
+            f"- Annual Revenue at Risk (active customers' charges x churn probability): ${rev_at_risk:,.0f}\n"
             f"- Selected Segment Dimension: {selected_dimension}\n"
             f"- Highest-Risk Segment: {highest_seg} ({highest_rate:.1f}% churn)\n"
             f"- Lowest-Risk Segment: {lowest_seg} ({lowest_rate:.1f}% churn)\n"
-            f"- XGBoost Model Validation: ROC-AUC {auc:.3f}, Recall {recall:.3f}\n\n"
+            f"- XGBoost Model Validation: ROC-AUC {auc:.3f}, Recall {recall:.3f} at a {threshold:.0%} decision threshold\n\n"
             f"Generate a tailored business insight for the {persona} persona in valid JSON format with three exact keys:\n"
             f'1. "insight_title": A punchy 1-sentence executive headline\n'
             f'2. "insight_body": 2-3 sentences explaining the driver, financial/operational implications, and recommended focus (use HTML bold tags <b></b> for key metrics)\n'

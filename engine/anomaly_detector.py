@@ -2,10 +2,13 @@ import pandas as pd
 import numpy as np
 
 
-def detect_kpi_anomalies(df: pd.DataFrame) -> dict:
+def detect_kpi_anomalies(df: pd.DataFrame, churn_probability=None) -> dict:
     """
     Analyzes dataset to detect business health KPIs, churn anomalies,
     and high-risk baseline signals.
+
+    churn_probability: one churn probability (0-1) per row of df, ideally
+    out-of-fold. Without it, annual_revenue_at_risk is None rather than a guess.
     """
     total_customers = len(df)
     if total_customers == 0:
@@ -15,6 +18,8 @@ def detect_kpi_anomalies(df: pd.DataFrame) -> dict:
             "churn_rate": 0.0,
             "avg_tenure": 0.0,
             "avg_monthly_charge": 0.0,
+            "annual_revenue_lost": 0.0,
+            "annual_revenue_at_risk": 0.0,
             "status_level": "info",
             "message": "No customer data available.",
             "top_anomalous_segments": []
@@ -25,10 +30,16 @@ def detect_kpi_anomalies(df: pd.DataFrame) -> dict:
     avg_tenure = float(df["tenure"].mean()) if "tenure" in df.columns else 0.0
     avg_monthly_charge = float(df["MonthlyCharges"].mean()) if "MonthlyCharges" in df.columns else 0.0
     
-    # Financial Revenue at Risk calculation (Monthly charges of active + churned at-risk)
+    # Revenue lost = charges of customers who already churned.
+    # Revenue at risk = active customers' charges weighted by churn probability.
     total_monthly_revenue = float(df["MonthlyCharges"].sum()) if "MonthlyCharges" in df.columns else 0.0
     churned_monthly_revenue = float(df[df["Churn_Flag"] == 1]["MonthlyCharges"].sum()) if "MonthlyCharges" in df.columns else 0.0
-    annual_revenue_at_risk = churned_monthly_revenue * 12
+    annual_revenue_lost = churned_monthly_revenue * 12
+    annual_revenue_at_risk = None
+    if churn_probability is not None and "MonthlyCharges" in df.columns:
+        active = (df["Churn_Flag"] == 0).values
+        expected_loss = df["MonthlyCharges"].values * np.asarray(churn_probability)
+        annual_revenue_at_risk = float(expected_loss[active].sum() * 12)
 
     # Determine status level based on churn rate anomaly thresholds
     if churn_rate >= 25.0:
@@ -68,6 +79,7 @@ def detect_kpi_anomalies(df: pd.DataFrame) -> dict:
         "avg_monthly_charge": avg_monthly_charge,
         "total_monthly_revenue": total_monthly_revenue,
         "churned_monthly_revenue": churned_monthly_revenue,
+        "annual_revenue_lost": annual_revenue_lost,
         "annual_revenue_at_risk": annual_revenue_at_risk,
         "status_level": status_level,
         "message": message,

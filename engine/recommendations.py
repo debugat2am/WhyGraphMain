@@ -10,7 +10,7 @@ def generate_recommendations(persona: str, segment_info: dict, anomaly_info: dic
     if persona == "Executive":
         return [
             f"Prioritize retention funding targeting the high-risk '{highest_seg}' segment (churning at {highest_rate:.1f}%).",
-            f"Mitigate annual churn revenue risk estimated at ${annual_risk:,.0f} through annual contract incentives.",
+            f"Protect the estimated ${annual_risk:,.0f} in annual revenue at risk among active customers through annual contract incentives.",
             "Establish cross-functional retention SLA between Marketing, Customer Success, and Pricing teams.",
             "Deploy prediction model risk scores to trigger executive intervention for high-value enterprise accounts."
         ]

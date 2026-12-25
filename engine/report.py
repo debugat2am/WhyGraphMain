@@ -11,7 +11,8 @@ def generate_html_report(
     evidence_items: list,
     auc: float,
     recall: float,
-    top_feature: str = "N/A"
+    top_feature: str = "N/A",
+    threshold: float = 0.5
 ) -> str:
     """
     Builds a single self-contained HTML file summarizing the current
@@ -64,9 +65,12 @@ def generate_html_report(
   <div class="kpis">
     <div class="kpi"><div class="label">Total Customers</div><div class="value">{anomaly_info.get('total_customers', 0):,}</div></div>
     <div class="kpi"><div class="label">Churn Rate</div><div class="value">{anomaly_info.get('churn_rate', 0):.2f}%</div></div>
+    <div class="kpi"><div class="label">Annual Revenue Lost</div><div class="value">${anomaly_info.get('annual_revenue_lost', 0):,.0f}</div></div>
     <div class="kpi"><div class="label">Annual Revenue at Risk</div><div class="value">${anomaly_info.get('annual_revenue_at_risk', 0):,.0f}</div></div>
     <div class="kpi"><div class="label">Model ROC-AUC</div><div class="value">{auc:.3f}</div></div>
   </div>
+
+  <p style="color:#6b7280; font-size:13px;">Revenue lost: charges of customers who already churned. Revenue at risk: active customers' charges &times; churn probability.</p>
 
   <h2>Key Insight</h2>
   <div class="insight"><b>{narrative.get('insight_title','')}</b><br><br>{narrative.get('insight_body','')}</div>
@@ -84,7 +88,7 @@ def generate_html_report(
 
   <h2>Model Notes</h2>
   <p style="color:#374151; font-size:14px;">
-    XGBoost classifier &middot; ROC-AUC {auc:.3f} &middot; Recall {recall:.3f} &middot;
+    XGBoost classifier &middot; ROC-AUC {auc:.3f} &middot; Recall {recall:.3f} at a {threshold:.0%} decision threshold &middot;
     Top SHAP-ranked driver: <b>{top_feature}</b>
   </p>
 
