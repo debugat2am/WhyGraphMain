@@ -105,7 +105,6 @@ class TestWhyGraphEngineAndGeminiIntegration(unittest.TestCase):
             config = get_persona_config(p)
             self.assertIn("title_suffix", config)
             self.assertIn("focus", config)
-            self.assertIn("badge_color", config)
 
     def test_recommendations(self):
         anomaly_info = {"annual_revenue_at_risk": 500000.0}

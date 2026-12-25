@@ -3,6 +3,60 @@ import os
 import re
 
 
+def rule_based_narrative(
+    persona: str,
+    anomaly_info: dict,
+    segment_info: dict,
+    recall: float,
+    selected_dimension: str,
+    threshold: float = 0.5
+) -> dict:
+    """Builds the narrative from templates and computed metrics, without any AI call."""
+    high, low = segment_info["highest_segment"], segment_info["lowest_segment"]
+    high_rate, low_rate = segment_info["highest_rate"], segment_info["lowest_rate"]
+    churn_rate = anomaly_info["churn_rate"]
+    at_risk = anomaly_info["annual_revenue_at_risk"]
+    lost = anomaly_info["annual_revenue_lost"]
+
+    title = f"{selected_dimension}: '{high}' customers churn at {high_rate:.1f}%, vs {low_rate:.1f}% for '{low}'"
+    comparison = (
+        f"Overall churn is <b>{churn_rate:.1f}%</b>. Within {selected_dimension}, <b>{high}</b> is the "
+        f"highest-risk group. This is an association, not proof that {selected_dimension} causes churn."
+    )
+
+    if persona == "Business Analyst":
+        focus = (
+            f"At a {threshold:.0%} decision threshold the model catches <b>{recall:.0%}</b> of churners in "
+            "the holdout set. Check the SHAP breakdown before treating this segment as a root cause."
+        )
+        summary = (
+            f"The {selected_dimension} segments differ by {segment_info['gap']:.1f} points in churn rate. "
+            f"The model's holdout recall is {recall:.0%} at a {threshold:.0%} threshold."
+        )
+    elif persona == "Customer Success":
+        focus = f"Start outreach with active <b>{high}</b> customers at the top of the at-risk watchlist."
+        summary = (
+            f"Prioritize active '{high}' customers, whose group churns at {high_rate:.1f}% against "
+            f"{churn_rate:.1f}% overall. The watchlist ranks them by predicted risk."
+        )
+    else:
+        focus = (
+            f"Churned customers represent <b>${lost:,.0f}</b> in annual revenue already lost; active "
+            f"customers carry a further <b>${at_risk:,.0f}</b> at risk."
+        )
+        summary = (
+            f"Churn stands at {churn_rate:.1f}%, with ${at_risk:,.0f} in annual revenue at risk among active "
+            f"customers. The '{high}' group is the clearest place to focus retention."
+        )
+
+    return {
+        "insight_title": title,
+        "insight_body": f"{comparison} {focus}",
+        "summary_text": summary,
+        "source": "WhyGraph rules (no AI)"
+    }
+
+
 def generate_narrative(
     persona: str,
     anomaly_info: dict,
@@ -19,11 +73,11 @@ def generate_narrative(
     Generates dynamic AI narrative insights and summaries tailored per persona.
     Uses Google Gemini API exclusively for reasoning and insight generation.
     """
-    highest_seg = segment_info.get("highest_segment", "Month-to-month")
-    highest_rate = segment_info.get("highest_rate", 42.7)
-    lowest_seg = segment_info.get("lowest_segment", "Two year")
-    lowest_rate = segment_info.get("lowest_rate", 2.8)
-    churn_rate = anomaly_info.get("churn_rate", 26.5)
+    highest_seg = segment_info["highest_segment"]
+    highest_rate = segment_info["highest_rate"]
+    lowest_seg = segment_info["lowest_segment"]
+    lowest_rate = segment_info["lowest_rate"]
+    churn_rate = anomaly_info["churn_rate"]
     rev_at_risk = anomaly_info.get("annual_revenue_at_risk", 0.0)
     rev_lost = anomaly_info.get("annual_revenue_lost", 0.0)
 
@@ -65,7 +119,7 @@ def generate_narrative(
             f"- XGBoost Model Validation: ROC-AUC {auc:.3f}, Recall {recall:.3f} at a {threshold:.0%} decision threshold\n\n"
             f"Generate a tailored business insight for the {persona} persona in valid JSON format with three exact keys:\n"
             f'1. "insight_title": A punchy 1-sentence executive headline\n'
-            f'2. "insight_body": 2-3 sentences explaining the driver, financial/operational implications, and recommended focus (use HTML bold tags <b></b> for key metrics)\n'
+            f'2. "insight_body": 2-3 sentences explaining the driver, financial/operational implications, and recommended focus (plain text, no HTML; use **bold** for key metrics)\n'
             f'3. "summary_text": A concise 2-sentence summary paragraph for the persona\n\n'
             f"Respond ONLY with raw valid JSON, no markdown formatting fences."
         )

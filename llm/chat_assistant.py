@@ -194,7 +194,8 @@ def answer_question(
 ) -> dict:
     """
     Answers a natural-language question about the dashboard, grounded in
-    the already-computed WhyGraph metrics (never re-invents numbers).
+    the already-computed WhyGraph metrics. The prompt tells Gemini to use only
+    those numbers, which reduces but can't rule out mistakes.
     Uses Google Gemini API exclusively for reasoning and response generation.
     """
     gemini_key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()

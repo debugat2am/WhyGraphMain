@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from engine.formatting import to_safe_html
+
 
 def generate_html_report(
     persona: str,
@@ -73,7 +75,8 @@ def generate_html_report(
   <p style="color:#6b7280; font-size:13px;">Revenue lost: charges of customers who already churned. Revenue at risk: active customers' charges &times; churn probability.</p>
 
   <h2>Key Insight</h2>
-  <div class="insight"><b>{narrative.get('insight_title','')}</b><br><br>{narrative.get('insight_body','')}</div>
+  <div class="insight"><b>{to_safe_html(narrative.get('insight_title',''))}</b><br><br>{to_safe_html(narrative.get('insight_body',''))}</div>
+  <p style="color:#6b7280; font-size:13px;">Source: {to_safe_html(narrative.get('source',''))}</p>
 
   <h2>Supporting Evidence</h2>
   {evidence_html}

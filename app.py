@@ -3,7 +3,6 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import roc_auc_score
 
 try:
@@ -17,8 +16,6 @@ if hasattr(st, "secrets"):
     try:
         if "GEMINI_API_KEY" in st.secrets and not os.environ.get("GEMINI_API_KEY"):
             os.environ["GEMINI_API_KEY"] = str(st.secrets["GEMINI_API_KEY"]).strip()
-        if "GEMINI_MODEL" in st.secrets and not os.environ.get("GEMINI_MODEL"):
-            os.environ["GEMINI_MODEL"] = str(st.secrets["GEMINI_MODEL"]).strip()
     except Exception:
         pass
 
@@ -45,18 +42,17 @@ from engine.explainability import (
     SHAP_AVAILABLE
 )
 from engine.report import generate_html_report
+from engine.artifacts import ArtifactError, load_artifacts
+from engine.data import load_customers
+from engine.formatting import to_safe_html, to_safe_markdown
 from engine.scoring import (
     active_watchlist,
-    build_logreg_model,
-    build_xgb_model,
-    cross_validate_models,
     describe_benchmark,
     encode_features,
     simulate_contract_conversion,
-    threshold_metrics,
-    with_one_year_contract
+    threshold_metrics
 )
-from llm.narrative import generate_narrative
+from llm.narrative import generate_narrative, rule_based_narrative
 from llm.chat_assistant import answer_question
 
 
@@ -122,7 +118,7 @@ st.markdown("""
     padding: 16px 20px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.05);
 }
-.kpi-card, .kpi-card * {
+.kpi-card, .kpi-card *:not(.risk-score) {
     color: var(--text-color, inherit) !important;
 }
 
@@ -263,25 +259,10 @@ st.markdown("""
 # LOAD DATA
 # ============================================================
 
-DATA_PATH = "data/Telco-Customer-Churn.csv"
-
 
 @st.cache_data
 def load_data():
-
-    df = pd.read_csv(DATA_PATH)
-
-    # Convert TotalCharges to numeric
-    if "TotalCharges" in df.columns:
-        df["TotalCharges"] = pd.to_numeric(
-            df["TotalCharges"],
-            errors="coerce"
-        )
-
-    # Remove missing rows
-    df = df.dropna().copy()
-
-    return df
+    return load_customers()
 
 
 try:
@@ -289,40 +270,9 @@ try:
 
 except Exception as e:
 
-    st.error(
-        "Dataset could not be loaded. "
-        "Make sure data/Telco-Customer-Churn.csv exists."
-    )
-
+    st.error("Dataset could not be loaded. Make sure data/Telco-Customer-Churn.csv exists.")
     st.code(str(e))
-
     st.stop()
-
-
-# ============================================================
-# TARGET PREPARATION
-# ============================================================
-
-if "Churn" not in df.columns:
-
-    st.error("Churn column was not found in the dataset.")
-    st.stop()
-
-
-df["Churn_Flag"] = (
-    df["Churn"]
-    .astype(str)
-    .str.strip()
-    .str.lower()
-    .map({
-        "yes": 1,
-        "no": 0
-    })
-)
-
-df = df.dropna(subset=["Churn_Flag"]).copy()
-
-df["Churn_Flag"] = df["Churn_Flag"].astype(int)
 
 
 # ============================================================
@@ -408,19 +358,21 @@ if not active_api_key and hasattr(st, "secrets"):
     except Exception:
         pass
 
+# Passed to each call rather than stored in os.environ, which all users share.
+GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"]
+default_model = os.environ.get("GEMINI_MODEL", "").strip()
 selected_model = st.sidebar.selectbox(
     "Gemini Model",
-    ["gemini-3.6-flash", "gemini-3.5-flash"],
-    index=0,
+    GEMINI_MODELS,
+    index=GEMINI_MODELS.index(default_model) if default_model in GEMINI_MODELS else 0,
     help="Select the Gemini model for narrative and assistant generation."
 )
-os.environ["GEMINI_MODEL"] = selected_model
 
 st.sidebar.subheader("AI Engine Status")
 if active_api_key:
-    st.sidebar.success("✨ Gemini API connected")
+    st.sidebar.success("✨ Gemini API key provided")
 else:
-    st.sidebar.warning("⚠️ Gemini API key required for AI narratives & assistant. Paste your Gemini key above.")
+    st.sidebar.warning("No Gemini key: insights are rule-based and the assistant is off. Paste a key above to enable both.")
 if SHAP_AVAILABLE:
     st.sidebar.success("🧬 SHAP explainability enabled — root-cause and what-if explanations use real Shapley values.")
 else:
@@ -465,37 +417,26 @@ st.info(f"**{persona} View** — {persona_config['focus']}")
 
 
 # ============================================================
-# MODEL TRAINING & CONFUSION MATRIX
+# SAVED MODEL & HOLDOUT METRICS
 # ============================================================
 
 @st.cache_resource
-def train_model(data):
+def load_model(data):
+    """Loads what train.py saved; nothing is trained while the app runs."""
 
+    artifacts = load_artifacts(data)
+    model = artifacts["model"]
     X = encode_features(data)
-    y = data["Churn_Flag"]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X,
-        y,
-        test_size=0.20,
-        random_state=42,
-        stratify=y
-    )
-
-    model = build_xgb_model().fit(X_train, y_train)
-    logreg = build_logreg_model().fit(X_train, y_train)
 
     importance = pd.DataFrame({
         "Feature": X.columns,
         "Importance": model.feature_importances_
     }).sort_values("Importance", ascending=False)
 
-    # Score every customer with a model that never saw them in training, so the
-    # watchlist and revenue at risk aren't inflated by memorized outcomes.
-    cv = cross_validate_models(X, y, with_one_year_contract(X, data))
-
+    # Out-of-fold scores, so the watchlist and revenue at risk aren't inflated
+    # by outcomes the model has already seen.
     risk_df = data.copy()
-    risk_df["Churn_Probability"] = (cv["oof"] * 100).round(1)
+    risk_df["Churn_Probability"] = (artifacts["scores"]["oof"].values * 100).round(1)
     risk_df["Risk_Category"] = pd.cut(
         risk_df["Churn_Probability"],
         bins=[-1, 35, 65, 100],
@@ -508,42 +449,48 @@ def train_model(data):
     shap_explainer = build_shap_explainer(model)
 
     return {
-        "model": model,
+        **artifacts,
         "importance": importance,
         "model_columns": X.columns,
         "risk_df": risk_df,
-        "cv": cv,
-        "y_test": y_test,
-        "xgb_test_probs": model.predict_proba(X_test)[:, 1],
-        "logreg_test_probs": logreg.predict_proba(X_test)[:, 1],
         "shap_explainer": shap_explainer,
         "shap_importance_df": global_shap_importance(shap_explainer, X, sample_size=1000)
     }
 
 
-trained = train_model(df)
+try:
+    trained = load_model(df)
+except ArtifactError as e:
+    st.error(f"{e} Run `python train.py` in the project folder, then reload this page.")
+    st.stop()
+
 model = trained["model"]
+scores = trained["scores"]
 importance = trained["importance"]
 model_columns = trained["model_columns"]
 risk_df = trained["risk_df"]
-cv_res = trained["cv"]
 shap_explainer = trained["shap_explainer"]
 shap_importance_df = trained["shap_importance_df"]
 
+is_holdout = (scores["holdout"] == 1).values
+y_holdout = df["Churn_Flag"].values[is_holdout]
+xgb_probs = scores["xgb"].values[is_holdout]
+logreg_probs = scores["logreg"].values[is_holdout]
+
 # Holdout metrics at the threshold chosen in the sidebar
-auc = roc_auc_score(trained["y_test"], trained["xgb_test_probs"])
-cm_dict = threshold_metrics(trained["y_test"], trained["xgb_test_probs"], decision_threshold)
-logreg_metrics = threshold_metrics(trained["y_test"], trained["logreg_test_probs"], decision_threshold)
+auc = roc_auc_score(y_holdout, xgb_probs)
+cm_dict = threshold_metrics(y_holdout, xgb_probs, decision_threshold)
+logreg_metrics = threshold_metrics(y_holdout, logreg_probs, decision_threshold)
 recall = cm_dict["recall"]
 
 # Confidence uses recall at a fixed 50% threshold: otherwise flagging more
 # customers would raise "confidence" without any better evidence.
-confidence_recall = threshold_metrics(trained["y_test"], trained["xgb_test_probs"], 0.5)["recall"]
+confidence_recall = threshold_metrics(y_holdout, xgb_probs, 0.5)["recall"]
 
 benchmark = {
-    "xgboost_auc": cv_res["xgboost_cv_auc"],
-    "logreg_auc": cv_res["logreg_cv_auc"],
-    "verdict": describe_benchmark(cv_res["xgboost_cv_auc"], cv_res["logreg_cv_auc"])
+    "xgboost_auc": trained["metrics"]["xgboost_cv_auc"],
+    "logreg_auc": trained["metrics"]["logreg_cv_auc"],
+    "verdict": describe_benchmark(trained["metrics"]["xgboost_cv_auc"], trained["metrics"]["logreg_cv_auc"])
 }
 
 top_shap_feature = (
@@ -556,7 +503,7 @@ top_shap_feature = (
 # BUSINESS HEALTH & KPI SIGNAL
 # ============================================================
 
-anomaly_res = detect_kpi_anomalies(df, cv_res["oof"])
+anomaly_res = detect_kpi_anomalies(df, scores["oof"])
 
 if show_customer_data:
 
@@ -623,7 +570,7 @@ if show_prediction_model:
     m1, m2, m3, m4 = st.columns(4)
 
     with m1:
-        st.metric("Model Architecture", "XGBoost Classifier")
+        st.metric("Model", "XGBoost")
 
     with m2:
         st.metric("ROC-AUC Score", f"{auc:.3f}")
@@ -716,6 +663,18 @@ if show_prediction_model:
 # ============================================================
 # ROOT CAUSE ANALYSIS & SEGMENT SELECTION
 # ============================================================
+
+def current_narrative(segment_info, dimension):
+    """
+    Gemini's narrative if this session already generated one for exactly this
+    view, otherwise the rule-based one. Never calls Gemini itself.
+    """
+    key = (persona, dimension, decision_threshold, selected_model)
+    saved = st.session_state.setdefault("narratives", {}).get(key)
+    return key, saved or rule_based_narrative(
+        persona, anomaly_res, segment_info, recall, dimension, decision_threshold
+    )
+
 
 if show_segment_evidence:
 
@@ -822,6 +781,7 @@ if show_segment_evidence:
     )
 
     seg_res = analyze_segment_churn(df, selected_segment)
+    narrative_key, narrative_res = current_narrative(seg_res, selected_segment)
     segment_data = seg_res["segment_df"]
 
     fig_segment = px.bar(
@@ -890,8 +850,8 @@ if show_segment_evidence:
         with sim_col2:
             sim = simulate_contract_conversion(
                 df,
-                cv_res["oof"],
-                cv_res["oof_one_year"],
+                scores["oof"],
+                scores["oof_one_year"],
                 conversion_rate=target_conversion / 100.0,
                 realized_share=realized_share / 100.0
             )
@@ -982,35 +942,37 @@ if show_segment_evidence:
         unsafe_allow_html=True
     )
 
-    # Dynamic narrative generation
-    narrative_res = generate_narrative(
-        persona=persona,
-        anomaly_info=anomaly_res,
-        segment_info=seg_res,
-        auc=auc,
-        recall=recall,
-        selected_dimension=selected_segment,
-        threshold=decision_threshold,
-        model_name=selected_model if 'selected_model' in locals() else None,
-        api_key=active_api_key if 'active_api_key' in locals() else None
-    )
+    if active_api_key:
+        if st.button("✨ Generate with Gemini", help="Makes one Gemini API call for the current view."):
+            with st.spinner("Asking Gemini..."):
+                gemini_res = generate_narrative(
+                    persona=persona,
+                    anomaly_info=anomaly_res,
+                    segment_info=seg_res,
+                    auc=auc,
+                    recall=recall,
+                    selected_dimension=selected_segment,
+                    threshold=decision_threshold,
+                    model_name=selected_model,
+                    api_key=active_api_key
+                )
+            if gemini_res.get("error"):
+                st.error(f"Gemini request failed, showing the rule-based insight instead: {gemini_res['error']}")
+            else:
+                st.session_state.narratives[narrative_key] = gemini_res
+                narrative_res = gemini_res
 
-    if not active_api_key:
-        st.warning("⚠️ **Gemini API Key Required**: Enter your Gemini API key in the sidebar to generate AI narrative insights.")
-    elif narrative_res.get("error"):
-        st.error(f"❌ **Gemini Error**: {narrative_res['insight_body']}")
-    else:
-        st.markdown(
-            f"""
-            <div class="insight-card">
-            <b>{narrative_res['insight_title']}</b>
-            <br><br>
-            {narrative_res['insight_body']}
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-        st.caption(f"Generated by: {narrative_res.get('source', 'Gemini API')}")
+    st.markdown(
+        f"""
+        <div class="insight-card">
+        <b>{to_safe_html(narrative_res['insight_title'])}</b>
+        <br><br>
+        {to_safe_html(narrative_res['insight_body'])}
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+    st.caption(f"Generated by: {narrative_res['source']}")
 
     # Dynamic evidence extraction with structured category badges
     evidence_items = extract_evidence_insights(df, selected_segment)
@@ -1137,7 +1099,7 @@ if show_whatif:
         st.markdown(
             f'<div class="kpi-card" style="text-align:center;">'
             f'<div style="font-size:13px; opacity:0.8;">Predicted Churn Probability</div>'
-            f'<div style="font-size:38px; font-weight:800; color:{risk_color};">{wi_probability:.1f}%</div>'
+            f'<div class="risk-score" style="font-size:38px; font-weight:800; color:{risk_color};">{wi_probability:.1f}%</div>'
             f'</div>',
             unsafe_allow_html=True
         )
@@ -1167,8 +1129,9 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-if 'seg_res' not in locals():
+if not show_segment_evidence:
     seg_res = analyze_segment_churn(df, "Contract")
+    _, narrative_res = current_narrative(seg_res, "Contract")
 
 actions = generate_recommendations(persona, seg_res, anomaly_res)
 
@@ -1192,25 +1155,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-if 'narrative_res' not in locals():
-    narrative_res = generate_narrative(
-        persona=persona,
-        anomaly_info=anomaly_res,
-        segment_info=seg_res,
-        auc=auc,
-        recall=recall,
-        selected_dimension="Contract",
-        threshold=decision_threshold,
-        model_name=selected_model if 'selected_model' in locals() else None,
-        api_key=active_api_key if 'active_api_key' in locals() else None
-    )
-
-if not active_api_key:
-    st.warning("⚠️ Enter your Gemini API key in the sidebar to generate the persona summary.")
-elif narrative_res.get("error"):
-    st.error(f"❌ {narrative_res['summary_text']}")
-else:
-    st.info(narrative_res["summary_text"])
+st.info(to_safe_markdown(narrative_res["summary_text"]))
 
 
 # ============================================================
@@ -1259,8 +1204,8 @@ if show_chat:
         unsafe_allow_html=True
     )
     st.write(
-        "Ask a question about the current analysis in plain language. Answers are grounded in the "
-        "metrics already computed above — nothing is invented."
+        "Ask a question about the current analysis in plain language. Gemini is told to use only the "
+        "metrics already computed above, but AI answers can still be wrong, so check key figures."
     )
 
     if "chat_history" not in st.session_state:
@@ -1326,7 +1271,7 @@ if show_chat:
         with st.chat_message("user"):
             st.write(turn["question"])
         with st.chat_message("assistant"):
-            st.markdown(turn["answer"], unsafe_allow_html=True)
+            st.markdown(to_safe_markdown(turn["answer"]))
             st.caption(f"Source: {turn['source']}")
 
 

@@ -1,48 +1,114 @@
-"""Runs the full Streamlit app headlessly for every persona (no Gemini calls)."""
+"""Runs the full Streamlit app headlessly (Gemini is always mocked or disabled)."""
 import os
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from streamlit.testing.v1 import AppTest
+
+from engine.data import load_customers
+from engine.report import generate_html_report
+
+APP = os.path.join(PROJECT_ROOT, "app.py")
+GEMINI_RESULT = {
+    "insight_title": "AI title <script>alert(1)</script>",
+    "insight_body": "Body with **bold** and <img src=x onerror=alert(1)>",
+    "summary_text": "AI summary",
+    "source": "Gemini API (test)",
+}
 
 
-class TestAppSmoke(unittest.TestCase):
+class TestApp(unittest.TestCase):
 
     def setUp(self):
         # An existing (even empty) variable wins over .env, so no real key is used.
-        self._env = dict(os.environ)
-        self._cwd = os.getcwd()
-        os.environ["GEMINI_API_KEY"] = ""
-        os.chdir(PROJECT_ROOT)
+        env = patch.dict(os.environ, {"GEMINI_API_KEY": "", "GEMINI_MODEL": "gemini-3.5-flash"})
+        env.start()
+        self.addCleanup(env.stop)
 
-    def tearDown(self):
-        os.chdir(self._cwd)
-        os.environ.clear()
-        os.environ.update(self._env)
+    def run_app(self):
+        at = AppTest.from_file(APP, default_timeout=120).run()
+        self.assertFalse(at.exception)
+        return at
+
+    @staticmethod
+    def metrics(at):
+        return {m.label: m.value for m in at.metric}
 
     def test_all_personas_and_threshold(self):
-        from streamlit.testing.v1 import AppTest
-
-        at = AppTest.from_file(os.path.join(PROJECT_ROOT, "app.py"), default_timeout=120).run()
-        self.assertFalse(at.exception)
-        metrics = {m.label: m.value for m in at.metric}
+        at = self.run_app()
+        metrics = self.metrics(at)
         self.assertEqual(metrics["Annual Revenue Lost"], "$1,669,570")
         self.assertNotEqual(metrics["Annual Revenue at Risk"], metrics["Annual Revenue Lost"])
         recall_before = float(metrics["Recall (Sensitivity)"])
 
         at.sidebar.slider(key="decision_threshold").set_value(0.30).run()
         self.assertFalse(at.exception)
-        metrics = {m.label: m.value for m in at.metric}
-        self.assertGreater(float(metrics["Recall (Sensitivity)"]), recall_before + 0.15)
+        self.assertGreater(float(self.metrics(at)["Recall (Sensitivity)"]), recall_before + 0.15)
 
         for persona in ["Business Analyst", "Customer Success"]:
             at.sidebar.selectbox[0].set_value(persona).run()
             self.assertFalse(at.exception, persona)
 
         watchlist = next(d.value for d in at.dataframe if "customerID" in d.value.columns)
-        import pandas as pd
-        raw = pd.read_csv("data/Telco-Customer-Churn.csv").set_index("customerID")
+        churned = load_customers().set_index("customerID")["Churn_Flag"]
         self.assertGreater(len(watchlist), 0)
-        self.assertTrue((raw.loc[watchlist["customerID"], "Churn"] == "No").all())
+        self.assertEqual(churned.loc[watchlist["customerID"]].sum(), 0)
+
+    def test_runs_from_another_folder_with_sections_hidden(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tempfile.gettempdir())
+        at = self.run_app()
+        for box in at.sidebar.checkbox:
+            box.uncheck()
+        at.run()
+        self.assertFalse(at.exception)
+
+    def test_works_without_api_key(self):
+        with patch("engine.report.generate_html_report", wraps=generate_html_report) as report:
+            at = self.run_app()
+        self.assertEqual(report.call_args.kwargs["narrative"]["source"], "WhyGraph rules (no AI)")
+        self.assertNotIn("Gemini API Key Required", " ".join(m.value for m in at.markdown))
+
+    def test_gemini_is_called_only_on_request_and_output_is_escaped(self):
+        os.environ["GEMINI_API_KEY"] = "fake"
+        with patch("llm.narrative.generate_narrative", return_value=GEMINI_RESULT) as gemini:
+            at = self.run_app()
+            for value in (0.4, 0.3, 0.5):
+                at.sidebar.slider(key="decision_threshold").set_value(value).run()
+            gemini.assert_not_called()
+
+            next(b for b in at.button if "Gemini" in b.label).click().run()
+            self.assertFalse(at.exception)
+            self.assertEqual(gemini.call_count, 1)
+
+            # The result survives reruns, and returning to the same view reuses it.
+            at.sidebar.slider(key="decision_threshold").set_value(0.4).run()
+            at.sidebar.slider(key="decision_threshold").set_value(0.5).run()
+            self.assertEqual(gemini.call_count, 1)
+
+        page = " ".join(m.value for m in at.markdown)
+        self.assertIn("AI title &lt;script&gt;", page)
+        self.assertIn("<b>bold</b>", page)
+        self.assertNotIn("<script", page)
+        self.assertNotIn("<img", page)
+
+    def test_model_choice_does_not_leak_between_sessions(self):
+        first, second = self.run_app(), None
+        box = next(b for b in first.sidebar.selectbox if b.label == "Gemini Model")
+        self.assertEqual(box.value, "gemini-3.5-flash")
+        box.set_value("gemini-3.6-flash").run()
+        self.assertEqual(os.environ["GEMINI_MODEL"], "gemini-3.5-flash")
+        second = self.run_app()
+        self.assertEqual(
+            next(b for b in second.sidebar.selectbox if b.label == "Gemini Model").value, "gemini-3.5-flash"
+        )
 
 
 if __name__ == "__main__":

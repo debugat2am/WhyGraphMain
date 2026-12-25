@@ -190,7 +190,8 @@ def derive_recommended_intervention(row: pd.Series) -> str:
         else:
             return "Assign Dedicated CSM for Proactive Account Review"
     elif prob >= 50.0:
-        if "No" in support:
+        # Exact match: "No internet service" customers can't use tech support.
+        if support == "No":
             return "Offer Complimentary 3-Month TechSupport Upgrade"
         elif tenure <= 12:
             return "Send Proactive Product Adoption & Training Check-in"

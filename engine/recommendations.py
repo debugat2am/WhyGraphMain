@@ -3,9 +3,9 @@ def generate_recommendations(persona: str, segment_info: dict, anomaly_info: dic
     Generates dynamic, data-driven action recommendations based on persona perspective
     and current empirical segment findings.
     """
-    highest_seg = segment_info.get("highest_segment", "Month-to-month")
-    highest_rate = segment_info.get("highest_rate", 42.7)
-    annual_risk = anomaly_info.get("annual_revenue_at_risk", 0.0)
+    highest_seg = segment_info["highest_segment"]
+    highest_rate = segment_info["highest_rate"]
+    annual_risk = anomaly_info["annual_revenue_at_risk"]
 
     if persona == "Executive":
         return [
