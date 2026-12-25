@@ -749,7 +749,7 @@ if show_segment_evidence:
         )
         st.plotly_chart(
             feature_chart,
-            use_container_width=True
+            width="stretch"
         )
 
     with col_impact:
@@ -760,7 +760,7 @@ if show_segment_evidence:
         st.dataframe(
             display_impact_df,
             hide_index=True,
-            use_container_width=True
+            width="stretch"
         )
 
     # ------------------------------------------------------------
@@ -790,7 +790,7 @@ if show_segment_evidence:
                 xaxis_title="Mean |SHAP value| (impact on churn log-odds)",
                 yaxis_title=""
             )
-            st.plotly_chart(shap_fig, use_container_width=True)
+            st.plotly_chart(shap_fig, width="stretch")
             st.caption(
                 "Bar color shows what having the feature, or more of it, does (red = raises churn risk, "
                 "green = lowers it, grey = no clear direction), based on the correlation between feature "
@@ -844,7 +844,7 @@ if show_segment_evidence:
 
     st.plotly_chart(
         fig_segment,
-        use_container_width=True
+        width="stretch"
     )
 
     # ============================================================
@@ -960,7 +960,7 @@ if show_segment_evidence:
         st.dataframe(
             filtered_watchlist[cols_present],
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             height=320
         )
 
