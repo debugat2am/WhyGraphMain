@@ -62,10 +62,10 @@ class TestPureMetrics(unittest.TestCase):
         risk_df = self.df.assign(Churn_Probability=[99.0, 80.0, 55.0, 10.0])
         self.assertEqual(list(active_watchlist(risk_df, 50)["customerID"]), ["b", "c"])
 
-    def test_coin_flip_model_is_low_confidence(self):
+    def test_coin_flip_model_is_weak_evidence(self):
         conf = calculate_confidence_score(auc=0.5, recall=0.5, segment_gap=40, total_samples=7000)
         self.assertLess(conf["confidence_pct"], 40)
-        self.assertIn("Low", conf["label"])
+        self.assertEqual(conf["label"], "Weak evidence")
 
     def test_threshold_metrics(self):
         y, p = np.array([1, 1, 0, 0]), np.array([0.8, 0.35, 0.4, 0.1])

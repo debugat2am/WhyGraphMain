@@ -14,7 +14,7 @@ from streamlit.testing.v1 import AppTest
 from engine.data import load_customers
 from engine.explainability import encode_customer_row
 from engine.report import generate_html_report
-from engine.root_cause import DIMENSION_LABELS
+from engine.root_cause import DIMENSION_LABELS, ROUTINE_ACTION
 
 APP = os.path.join(PROJECT_ROOT, "app.py")
 GEMINI_RESULT = {
@@ -47,11 +47,16 @@ class TestApp(unittest.TestCase):
         metrics = self.metrics(at)
         self.assertEqual(metrics["Annual Revenue Lost"], "$1,669,570")
         self.assertNotEqual(metrics["Annual Revenue at Risk"], metrics["Annual Revenue Lost"])
-        recall_before = float(metrics["Recall (Sensitivity)"])
+        self.assertEqual(at.sidebar.slider(key="decision_threshold").value, 0.30)
+        self.assertEqual(metrics["Recall (Sensitivity)"], "0.770")
 
-        at.sidebar.slider(key="decision_threshold").set_value(0.30).run()
+        at.sidebar.slider(key="decision_threshold").set_value(0.50).run()
         self.assertFalse(at.exception)
-        self.assertGreater(float(self.metrics(at)["Recall (Sensitivity)"]), recall_before + 0.15)
+        at_half = self.metrics(at)
+        self.assertEqual(at_half["Recall (Sensitivity)"], "0.537")
+        # Flagging more customers must not make the evidence look stronger.
+        self.assertEqual(at_half["Evidence score"], metrics["Evidence score"])
+        at.sidebar.slider(key="decision_threshold").set_value(0.30).run()
 
         for persona in ["Business Analyst", "Customer Success"]:
             at.segmented_control(key="persona").set_value(persona).run()
@@ -61,6 +66,7 @@ class TestApp(unittest.TestCase):
         churned = load_customers().set_index("customerID")["Churn_Flag"]
         self.assertGreater(len(watchlist), 0)
         self.assertEqual(churned.loc[watchlist["customerID"]].sum(), 0)
+        self.assertNotIn(ROUTINE_ACTION, set(watchlist["Recommended_Intervention"]))
 
     def test_runs_from_another_folder(self):
         cwd = os.getcwd()

@@ -7,6 +7,10 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+# Customers at or above this churn probability are flagged unless the user changes it.
+# Low on purpose: missing a churner usually costs more than an unneeded call.
+DEFAULT_THRESHOLD = 0.30
+
 # AUC differences smaller than this are treated as a tie.
 AUC_TIE_MARGIN = 0.01
 

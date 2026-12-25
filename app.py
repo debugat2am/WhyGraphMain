@@ -46,6 +46,7 @@ from engine.artifacts import ArtifactError, load_artifacts
 from engine.data import load_customers
 from engine.formatting import to_safe_html, to_safe_markdown
 from engine.scoring import (
+    DEFAULT_THRESHOLD,
     active_watchlist,
     describe_benchmark,
     encode_features,
@@ -94,7 +95,7 @@ with st.sidebar:
         "Decision threshold",
         min_value=0.10,
         max_value=0.90,
-        value=0.50,
+        value=DEFAULT_THRESHOLD,
         step=0.05,
         key="decision_threshold",
         help=(
@@ -511,7 +512,7 @@ def show_watchlist():
         column_config={
             "customerID": "Customer",
             "Churn_Probability": st.column_config.ProgressColumn("Churn risk", format="%.0f%%", min_value=0, max_value=100),
-            "Recommended_Intervention": st.column_config.TextColumn("Suggested action", width="medium"),
+            "Recommended_Intervention": st.column_config.TextColumn("Suggested action", width=480),
             "tenure": st.column_config.NumberColumn("Months", help="Months as a customer"),
             "MonthlyCharges": st.column_config.NumberColumn("Monthly charge", format="$%.2f"),
             "PaymentMethod": "Payment method"

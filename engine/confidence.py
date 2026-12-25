@@ -8,8 +8,9 @@ def calculate_confidence_score(
     total_samples: int = 7000
 ) -> dict:
     """
-    Computes a composite confidence score (0%-95%) evaluating model validation score (AUC/Recall),
-    evidence separation strength (segment gap), and data volume support.
+    Scores from 0 to 95 how well the evidence supports the findings, combining how
+    good the model is, how many churners it finds, how far apart the customer groups
+    are, and how much data there is. A rule of thumb, not a probability.
     """
     # Model skill above chance (weighted 60%): AUC 0.5 is a coin flip and earns nothing
     model_score = max(0.0, (auc - 0.5) / 0.5) * 100 * 0.60
@@ -30,17 +31,17 @@ def calculate_confidence_score(
     final_confidence = int(min(95, max(0, round(composite_score))))
 
     if final_confidence >= 85:
-        confidence_label = "High Confidence Signal"
-        explanation = "Supported by strong ROC-AUC performance and high statistical segment separation."
+        confidence_label = "Strong evidence"
+        explanation = "The model is good at spotting customers who leave, and the groups clearly differ."
     elif final_confidence >= 75:
-        confidence_label = "Moderate-High Confidence Signal"
-        explanation = "Supported by reliable predictive drivers and clear risk clustering."
+        confidence_label = "Good evidence"
+        explanation = "The model works well and the groups differ, so this is a solid basis for a plan."
     elif final_confidence >= 60:
-        confidence_label = "Moderate Confidence Signal"
-        explanation = "Evidence supports targeted hypothesis; recommend monitoring secondary variables."
+        confidence_label = "Fair evidence"
+        explanation = "Good enough to choose where to start. Try any action on a small group before rolling it out."
     else:
-        confidence_label = "Low Confidence Signal"
-        explanation = "Model or segment evidence is weak; gather more signals before acting on it."
+        confidence_label = "Weak evidence"
+        explanation = "The model or the difference between groups is too weak to act on. Gather more data first."
 
     return {
         "confidence_pct": final_confidence,

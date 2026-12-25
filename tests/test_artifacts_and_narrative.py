@@ -48,10 +48,30 @@ class TestArtifacts(unittest.TestCase):
         with patch("engine.artifacts.data_fingerprint", return_value="other"), self.assertRaises(ArtifactError):
             load_artifacts(self.df)
 
-    def test_no_internet_customers_are_not_offered_tech_support(self):
-        row = {"Contract": "Month-to-month", "tenure": 2, "PaymentMethod": "Mailed check", "Churn_Probability": 60}
-        self.assertNotIn("TechSupport", derive_recommended_intervention({**row, "TechSupport": "No internet service"}))
-        self.assertIn("TechSupport", derive_recommended_intervention({**row, "TechSupport": "No"}))
+    def test_action_depends_on_each_customer_attribute(self):
+        base = {
+            "Contract": "Month-to-month", "tenure": 24, "TechSupport": "No", "OnlineSecurity": "No",
+            "PaymentMethod": "Electronic check", "Churn_Probability": 80
+        }
+        action = derive_recommended_intervention(base)
+        for change in (
+            {"Contract": "One year"}, {"tenure": 2}, {"tenure": 8}, {"TechSupport": "Yes"},
+            {"OnlineSecurity": "Yes"}, {"PaymentMethod": "Credit card (automatic)"}
+        ):
+            self.assertNotEqual(derive_recommended_intervention({**base, **change}), action, change)
+
+    def test_no_internet_customers_are_never_offered_internet_add_ons(self):
+        offline = self.df[self.df["InternetService"] == "No"]
+        for probability in (5, 40, 60, 90):
+            for action in offline.assign(Churn_Probability=probability).apply(derive_recommended_intervention, axis=1):
+                self.assertNotRegex(action.lower(), "tech support|security")
+
+    def test_high_risk_customers_get_varied_actions(self):
+        flagged = self.df.assign(Churn_Probability=self.saved["scores"]["oof"].values * 100)
+        flagged = flagged[(flagged["Churn_Flag"] == 0) & (flagged["Churn_Probability"] >= 70)]
+        shares = flagged.apply(derive_recommended_intervention, axis=1).value_counts(normalize=True)
+        self.assertGreaterEqual(len(shares), 5)
+        self.assertLess(shares.iloc[0], 0.5)
 
     def test_rule_based_narrative_uses_computed_numbers(self):
         kpis = detect_kpi_anomalies(self.df, self.saved["scores"]["oof"])

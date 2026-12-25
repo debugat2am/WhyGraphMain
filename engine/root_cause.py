@@ -3,6 +3,8 @@ import re
 import pandas as pd
 import numpy as np
 
+from engine.scoring import DEFAULT_THRESHOLD
+
 
 def clean_feature_name(raw_name: str) -> str:
     """Formats one-hot encoded or raw feature column names for display."""
@@ -224,30 +226,36 @@ def strongest_segments(df: pd.DataFrame, dimensions=None) -> list:
     return sorted(rows, key=lambda r: r["churn_rate"], reverse=True)
 
 
-def derive_recommended_intervention(row: pd.Series) -> str:
-    """Derives a customer-specific operational intervention recommendation for Customer Success."""
-    contract = str(row.get("Contract", ""))
-    tenure = float(row.get("tenure", 0))
-    payment = str(row.get("PaymentMethod", ""))
-    support = str(row.get("TechSupport", ""))
-    prob = float(row.get("Churn_Probability", 0))
+ROUTINE_ACTION = "No special action, routine check-in"
 
-    if prob >= 70.0:
-        if "Month-to-month" in contract:
-            return "Offer 15% Annual Contract Discount & VIP Retention Call"
-        elif tenure <= 12:
-            return "Schedule Immediate Executive Onboarding Review"
-        elif "Electronic check" in payment:
-            return "Prompt Auto-Pay Transition ($10 Bill Credit)"
-        else:
-            return "Assign Dedicated CSM for Proactive Account Review"
-    elif prob >= 50.0:
-        # Exact match: "No internet service" customers can't use tech support.
-        if support == "No":
-            return "Offer Complimentary 3-Month TechSupport Upgrade"
-        elif tenure <= 12:
-            return "Send Proactive Product Adoption & Training Check-in"
-        else:
-            return "Send Targeted Loyalty Incentive & Account Survey"
+
+def derive_recommended_intervention(row: pd.Series) -> str:
+    """
+    Suggests an action for one customer from their contract, tenure, add-ons and
+    payment method. Rule-based ideas, not offers proven to reduce churn.
+    """
+    if row["Churn_Probability"] < DEFAULT_THRESHOLD * 100:
+        return ROUTINE_ACTION
+
+    if row["Contract"] != "Month-to-month":
+        steps = ["Early renewal offer"]
+    elif row["tenure"] <= 3:
+        steps = ["Welcome call"]
+    elif row["tenure"] <= 12:
+        steps = ["First-year check-in call"]
     else:
-        return "Standard Account Nurture & Quarterly Satisfaction Survey"
+        steps = ["One-year contract discount"]
+
+    # Exact "No": customers without internet have "No internet service" and can't use these.
+    no_support, no_security = row["TechSupport"] == "No", row["OnlineSecurity"] == "No"
+    if no_support and no_security:
+        steps.append("free support and security trial")
+    elif no_support:
+        steps.append("free tech support trial")
+    elif no_security:
+        steps.append("free online security trial")
+
+    if "check" in row["PaymentMethod"]:
+        steps.append("autopay setup")
+
+    return ", ".join(steps)
